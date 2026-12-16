@@ -1,27 +1,46 @@
-# Whoop Sim v2 Design
+# Whoop Sim v3 Design
 
 ## Overview
-Whoop Sim v2 is a zero-dependency browser FPV and tinywhoop simulator for macOS (Chrome and Safari) built with vendored Three.js ES modules (r187) and the standard W3C Gamepad API. It runs completely offline via `./play.sh` with no build step, no telemetry, and no network calls at runtime.
+Whoop Sim v3 is a zero-dependency, offline browser FPV and tinywhoop simulator for macOS (Chrome, Safari, Firefox, Edge) built on vendored Three.js ES modules (r187), W3C Gamepad API, and optional local WebHID fallback for DJI FPV controllers. It launches via `./play.sh` with no build step, no runtime network calls, and a strict 60 fps performance budget on integrated Apple Silicon at 1440x900.
 
 ## Module Layout
-- `index.html`: Entry page with import map pointing `"three"` and `"three/addons/"` to local `vendor/` files, telemetry HUD overlay, Flight School corner checklist, Pause modal, controller-navigable Settings modal, and `file://` guard notice.
-- `src/styles.css`: Dark telemetry HUD, Flight School checklist, Pause overlay, and Settings panel styling.
-- `src/config.js`: Fixed physics constants, three selectable drone classes (`whoop`, `toothpick`, `fiveinch`) with distinct thrust curves, drag, rate profiles, camera uptilt/FOV, and audio profiles, plus v1 default settings.
-- `src/settings.js`: `localStorage` persistence for maps, drone class, spawn mode, ghost toggle, rates, expo, FOV, tilt, deadzone, invert yaw/pitch, and audio volume.
-- `src/maps.js`: Four procedural maps (`neon-bando`, `gym-whoop`, `moonlit-rooftops`, `abandoned-factory`), each with distinct lighting/fog, landmarks, 9 to 10 directed race checkpoints, and a free-flight spawn.
-- `src/geo.js`: Zero-dependency `mergeBufferGeometries` batching helper, procedural canvas textures (concrete, corrugated metal, basketball hardwood court, safety netting, city skyline windows, radial sprite glow, gate number plaques), dust motes, and starfield builders.
-- `src/world.js`: `WorldManager` that builds and cleanly disposes maps on switch, merges static solids by material to minimize draw calls, builds three distinct drone meshes plus a translucent ghost drone, and adds emissive neon gates with additive corner glow sprites.
-- `src/physics.js`: Fixed-timestep (120 Hz) rigid-body drone dynamics, Angle and Acro flight controllers, Betaflight Actual Rates with user overrides, per-class quadratic thrust/drag, subtle descent propwash shudder, map wind gusts, and AABB collision/tumble response.
-- `src/race.js`: Directed plane-crossing gate detector, lap counter, per-checkpoint split times with live faster/slower delta, and per `(mapId, droneId)` best-lap/splits `localStorage` persistence.
-- `src/ghost.js`: 20 Hz lap flight-path recorder, compact quantized `localStorage` storage per `(mapId, droneId)`, and smooth position/quaternion slerp playback on the translucent ghost mesh.
-- `src/school.js`: Persistent 4-challenge Flight School tracker (Hover 10s, 5 Gates in Angle, First Full Lap, First Lap in Acro).
-- `src/audio.js`: Procedural Web Audio synthesizer (default ON, auto-arms on first gesture, mute on `M`) with per-class 3-oscillator motor hum, angular-rate pitch load, airspeed + gust wind noise, and subtle gate/lap/school chimes.
-- `src/input.js`: Unified DualSense Gamepad API + keyboard pipeline preserving v1 Mode 2 sticks and buttons, adding configurable deadzone and yaw/pitch invert plus D-pad/Arrow navigation when Settings or Pause is open.
-- `src/camera.js`: Three-mode camera rig (FPV with live FOV/tilt/motor buzz, Chase clamped to active map bounds, Orbit framed to active map).
-- `src/hud.js`: Throttled DOM telemetry updater (connection chip, mode, camera, map, drone, gate, lap, time, best, split delta, ghost state, throttle bar with class hover tick, live Mode 2 sticks, Flight School checklist).
-- `src/settings_ui.js`: Controller, keyboard, and mouse navigable Settings panel.
-- `src/main.js`: Top-level animation loop, fixed-step accumulator, subsystem wiring, and runtime inspection hook.
+- `index.html`: Entry page with local Three.js import map, FPV static/glitch canvas overlay, telemetry HUD (with battery voltage sag, link quality, medal badge, replay/photo shortcuts), compact collapsible 8-milestone Flight School card, Pause overlay, tabbed controller-navigable Settings modal, Replay scrub-bar HUD, and Photo Mode controls.
+- `src/styles.css`: Aviation-telemetry dark HUD, FPV static overlay, split-flash accents, tabbed Settings layout, Bind Sticks wizard, live controller debug meters, Replay timeline bar, and Photo Mode UI.
+- `src/config.js`: Fixed 120 Hz physics constants, three drone classes (`whoop`, `toothpick`, `fiveinch`) with realistic thrust curves, battery cell counts (1S/4S/6S) for cosmetic voltage sag, class medal multipliers, and default settings.
+- `src/settings.js`: `localStorage` persistence (`whoop_sim_v3_settings`, auto-migrating v2 settings) covering map, drone class, spawn mode, ghost mode, rates/expo, FOV/tilt, deadzone, invert yaw/pitch, audio/ambience volumes, cosmetic battery sag, distance static, crash FX, and school visibility.
+- `src/webhid.js`: Chrome/Edge local WebHID driver filtered to DJI Vendor ID `0x2ca3`. Inspects `device.collections` input report descriptors to extract arbitrary bit-width axes and buttons, handles two's-complement Int16 wrapping (bypassing Chromium Issue #40237333), provides fallback 16-bit payload channel scanning for non-standard descriptors (RC1/RC2/RC3), and reconnects paired devices via `navigator.hid.getDevices()`.
+- `src/input.js`: Unified input pipeline combining DualSense Edge default Gamepad API, WebHID raw input, keyboard mirror, per-device calibration profiles in `localStorage`, built-in controller presets (`dualsense`, `dji-rc2`, `generic-rc`), non-centering throttle mapping, live raw telemetry snapshot for the debug panel, and a state machine for the Bind Sticks wizard.
+- `src/maps.js`: Six procedural maps (4 expanded v2 maps plus 2 new maps), each roughly doubled in area with vertical shortcuts, 18 to 20 directed gates, medal thresholds (Bronze/Silver/Gold), distinct weather/light states, and moving environment definitions.
+- `src/geo.js`: Zero-dependency `mergeBufferGeometries`, procedural canvas textures (concrete with AO joints, corrugated metal, maple basketball court, quarry limestone, wet neon asphalt, water shimmer, neon signage, 5x5 gate-number atlas, radial glow, vertical god-ray gradient), and zero-allocation weather particle builders (dust, stars, rain streaks, quarry mist, wind streaks).
+- `src/world.js`: `WorldManager` that builds and cleanly disposes maps, merges static solids by material palette, renders all 18 to 20 gates via `InstancedMesh` (frames, LED strips, chevrons) plus a single merged atlas mesh for number plaques and one merged legs mesh, animates moving environment pieces (fans, cranes, monorail train, ambient traffic drones, swinging signs, radar dish) with optional dynamic colliders, renders pooled gate-pass expanding ring pulses, and manages player drone plus Personal Best and Friend Ghost meshes.
+- `src/physics.js`: 120 Hz rigid-body quadcopter dynamics, Betaflight Actual Rates, Angle/Acro controllers, wind gusts, propwash, static + dynamic AABB collisions, crash detection, impact trauma signal for screen shake, cosmetic battery drain/sag simulation, and respawn-at-last-gate support.
+- `src/race.js`: Directed plane-crossing gate detector, lap timer, per-checkpoint split deltas, Bronze/Silver/Gold medal evaluation scaled per drone class, top-5 local leaderboard per `(mapId, droneId)` persisted in `localStorage` (migrating v2 records), and last-passed-gate respawn pose tracker.
+- `src/ghost.js`: Personal Best and Friend Ghost recorder/player per `(mapId, droneId)` with simultaneous dual-ghost playback support, plus synchronous offline share-code codec (`WS3G1:` Base64URL with fixed-point Int16 positions, canonicalized Int16 quaternions, and checksum).
+- `src/school.js`: Persistent 8-milestone Flight School tracker (v2 four milestones migrated cleanly, plus First Power Loop, First Split-S, Sustained Acro Line, and Earn a Medal) using attitude and angular-rate telemetry detectors.
+- `src/replay.js`: Pre-allocated 30 Hz ring buffer (1800 slots in TypedArrays) recording the last 60 seconds of flight with zero per-frame allocations, plus scrub-bar playback state (`0.25x` to `2x`, pause, step, multi-camera view).
+- `src/audio.js`: Procedural Web Audio engine adding per-map ambient soundscapes (warehouse hum, gym HVAC, rooftop wind, foundry rumble, quarry water/breeze, downtown rain), gate-pass bandpass noise whoosh, UI navigation clicks, and crash thud plus motor stutter on top of the v2 3-oscillator motor synth.
+- `src/camera.js`: Five-mode camera rig supporting FPV (with live FOV, uptilt, buzz, and damped crash screen shake), Chase, Orbit, cinematic Menu Idle Orbit (behind Pause/Settings), Replay Trackside/Free views, and Photo Mode free-fly camera.
+- `src/hud.js`: Throttled DOM telemetry updater plus lightweight 2D canvas FPV analog static burst / distance-snow renderer, cosmetic battery voltage and link quality indicators, medal badge, split-flash accents, and Replay / Photo Mode overlays.
+- `src/settings_ui.js`: Tabbed controller/keyboard/mouse navigable Settings modal (`Flight`, `Controller`, `Race & Ghosts`, `FX & Audio`), embedding the Bind Sticks wizard, WebHID Connect DJI button, live raw axis/button debug panel, ghost share-code copy/import UI, and map leaderboard/medal table.
+- `src/main.js`: Fixed-timestep loop wiring physics, dynamic world animation, gate/crash FX, replay recording/playback, photo mode screenshot export, audio, and runtime telemetry inspection hook.
 
-## Performance Approach
-- Zero postprocessing passes (no bloom or composer). Emissive gate trims paired with cheap additive radial `THREE.Sprite` glows deliver neon readability at minimal GPU cost.
-- Static map solids are merged by material via `mergeBufferGeometries` (typically 25 to 50 total WebGL draw calls per map), textures are procedurally generated once per map load and disposed cleanly on map switch, and `devicePixelRatio` is capped at 2 to hold 60 fps on integrated Apple Silicon at 1440x900.
+## Map Expansion Plan (6 Maps, 18 to 20 Gates Each)
+1. **Neon Bando** (`56x40x16`, 18 gates): Expanded freestyle warehouse with concrete mezzanine dive chutes, stacked container canyon, upper truss gap, spinning wall exhaust fans, swinging neon signs, and ambient rafter light-drone.
+2. **Gym Whoop Nationals** (`46x30x13`, 18 gates): Expanded arena court with press-box mezzanine, suspended dive-through jumbotron cube, nationals corkscrew tower, spectator tunnel, rotating jumbotron banner, and sweeping ceiling fans.
+3. **Moonlit Rooftops** (`76x64x32`, 18 gates): Twin-tower rooftop circuit linked by a high skybridge over a street chasm, helipad penthouse, overhanging crane arm, spinning HVAC turbines, rotating radar dish, wind streaks, and distant traffic drones.
+4. **Abandoned Factory** (`72x48x20`, 18 gates): Expanded indoor-outdoor foundry with molten-glow furnace bay, dual-silo gantry yard, split-S catwalk drop shaft, sliding overhead bridge crane trolley, spinning foundry turbines, and golden clerestory god rays.
+5. **Flooded Quarry** (New, `84x68x34`, 20 gates): Misty twilight canyon with reflective emerald water, terraced limestone cliffs, crusher tower dive line, suspension bridge, rock arch tunnel, sweeping quarry crane jib, and drifting mist banks.
+6. **Neon Downtown** (New, `82x66x34`, 20 gates): Rain-slicked night street canyon with dual avenues, overhanging neon signboards, elevated monorail viaduct with moving train, ambient street hover-traffic, alley shortcuts, and falling rain streaks.
+
+## Controller System (Bind Sticks + WebHID)
+- **Standard Path**: DualSense Edge (Mode 2) and any compliant Gamepad API controller work immediately with zero setup.
+- **Bind Sticks Wizard**: Captures resting baseline across all axes (Gamepad API or WebHID), prompts the pilot in turn for Throttle Up, Yaw Right, Pitch Forward, and Roll Right, detects the moved axis index, infers polarity (invert flag), measures travel bounds, and stores the profile in `localStorage` keyed by device ID.
+- **DJI RC2 Preset & WebHID Fallback**: Built-in `dji-rc2` preset uses Mode 2 order with non-centering throttle (`[-1..+1]` linearly mapped to `[0..1]`). If Chrome/Edge's Gamepad API misses a DJI pad or triggers Chromium Issue #40237333 (stuck axes), the Connect DJI (WebHID) button opens a local vendor `0x2ca3` picker and decodes raw HID input reports directly into the same normalized stick pipeline.
+
+## Performance Budget (60 FPS at 1440x900 on Apple Silicon)
+- Zero postprocessing passes; ACES Filmic tone mapping only, `devicePixelRatio` capped at 2.
+- Static map solids merged by material palette (`~6-10` draw calls); all 18 to 20 race gates instanced (`3` instanced draw calls for frames/strips/chevrons + `1` merged atlas mesh for plaques + `1` merged legs mesh).
+- Weather layers (rain, mist, dust, wind streaks) use single pre-allocated `THREE.Points` / `THREE.LineSegments` buffers updated in place.
+- Target draw calls per map: `< 55` total WebGL draw calls (typically 25 to 45).
+- Zero per-step GC allocations in physics, replay ring buffer (TypedArrays), and atmosphere update loops.
+- All map geometries, materials, and procedural textures disposed cleanly on map switch.

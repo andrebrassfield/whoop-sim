@@ -37,3 +37,38 @@ Findings from the five benchmark FPV simulators on the market and the concrete t
 - Takeaway for v2:
   - Zero postprocessing pipeline. Merge static map boxes by material and use InstancedMesh for repeating props to keep draw calls low.
   - Cap pixel ratio at 2, share procedural textures, and target steady 60 fps at 1440x900 on integrated Apple Silicon.
+
+# v3 Research Notes (Controllers, Visual Polish, Ghost Sharing)
+
+## 6. DJI FPV Remote Controller 2, 1, and 3 over USB on macOS
+- **USB Enumeration**: The DJI FPV Remote Controller 2 enumerates over USB as a generic HID gamepad under Vendor ID `0x2ca3` (DJI Technology Co., Ltd.) and Product ID `0x1020` (Generic Desktop usage page `0x01`, usage `0x05` gamepad, alongside composite serial/diagnostic interfaces). It exposes 24 button bits and 16-bit signed axes (`X`, `Y`, `Z`, `Rx`, `Ry`, typically spanning `-1024..1024`).
+- **Power-On & Cable Gotchas**:
+  - A USB-C **data** cable is required; charge-only cables never enumerate HID.
+  - If connected while powered off, macOS and the RC2 often fall into charge-only mode. Power the controller on after plugging in (or power on, close DJI Assistant 2 so it does not lock the HID interface, then plug in).
+  - Out of the box, RC2/RC3 throttle sticks can ship spring-centered for Normal/Sport mode; pilots wanting true manual Acro loosen the rear tension screw (`F1`/`F2`) for a non-centering throttle.
+- **Chrome `navigator.getGamepads()` Quirk (Chromium Issue #40237333)**:
+  - Native macOS sims (Liftoff, VelociDrone, Uncrashed) and Firefox read RC2 axes accurately after calibration.
+  - In Chromium browsers (Chrome/Edge), a documented HID descriptor normalization bug (`Issue #40237333`) misinterprets symmetric/signed logical axis ranges on the RC2, causing `navigator.getGamepads()` axes to pin at `-1.0`/`+1.0` or jitter near an edge.
+- **RC1 and RC3 Coverage**:
+  - DJI FPV RC1 and RC3 share Vendor ID `0x2ca3` (varying PIDs across revisions and firmware) and also present non-standard HID axis orders or logical ranges.
+- **Wireless Reality**:
+  - None of the DJI FPV Remote Controllers (RC1, RC2, RC3) expose Bluetooth HID or a wireless USB dongle for macOS simulators. Their wireless link is DJI's proprietary OcuSync/O3/O4 radio to goggles/aircraft only. **USB-C wired connection is the only supported route on macOS and in browsers.**
+- **Takeaway for v3**:
+  - Keep standard `navigator.getGamepads()` as the default zero-click path (works cleanly for DualSense, Firefox, and compliant HID pads).
+  - Add a **Bind Sticks wizard** that auto-detects axis indices, polarity, and min/max bounds per device ID in `localStorage`, plus a DJI RC2 Mode 2 non-centering throttle preset and a live raw axis/button debug panel.
+  - Add a Chrome/Edge **WebHID fallback** (`navigator.hid.requestDevice({ filters: [{ vendorId: 0x2ca3 }] })`) that parses `device.collections` input report descriptors directly (and handles two's-complement Int16 wrapping when descriptors misdeclare logical bounds), bypassing Chromium #40237333 and covering RC1/RC2/RC3 locally with zero network calls.
+
+## 7. Premium Browser Game Visuals Within Three.js 60 FPS Limits
+- **Draw-Call Discipline**: Draw calls dominate CPU/driver overhead on WebGL. Merging static level geometry by material and instancing repeated elements (all race gate frames, LED strips, chevrons, plaques via a single texture atlas) cuts 20-gate maps under 40 draw calls.
+- **Zero-Bloom Neon & Atmosphere**:
+  - Combine emissive trim materials with additive radial `THREE.Sprite` or vertex-colored `THREE.Points` halos (`AdditiveBlending`, `depthWrite: false`) instead of a heavy postprocessing bloom composer.
+  - Fake volumetric god rays using open-ended additive gradient cones/shafts cost a single draw call per map.
+  - Pack weather (rain streaks, quarry mist, dust motes, wind streaks) into single `THREE.Points` or `THREE.LineSegments` buffers updated in place with zero per-frame allocations.
+- **Baked-Style Depth Tricks**: Paint subtle ambient occlusion borders, contact shadows, lane markings, and wet specular variation directly into procedural canvas textures, and pair one hemisphere light with one 1024px directional shadow light plus tuned distance fog.
+
+## 8. Ghost and Replay Share Formats
+- **Benchmark Sims**: VelociDrone streams compressed cloud ghosts and local JSON-over-WebSocket IMU feeds; Liftoff stores compact local recordings (position, orientation, inputs) that pilots share by copying files manually.
+- **Takeaway for v3**:
+  - Encode a recorded lap into a self-contained copy-paste share code (`WS3G1:` prefix + Base64URL payload with CRC checksum): tiny metadata header (`mapId`, `droneId`, `lapMs`, pilot tag) plus 12.5 Hz fixed-point Int16 positions (cm) and canonicalized Int16 `qx, qy, qz` quaternions (with `qw` reconstructed).
+  - A 35-second lap encodes to ~4-6 KB of plain ASCII with zero external dependencies, instant offline export/import, and smooth lerp/slerp playback as a Friend Ghost alongside Personal Best.
+  - For live 60-second Flight Replay playback, use a pre-allocated ring buffer of TypedArrays at 30 Hz (1800 slots) so recording produces zero GC pauses during 60 fps flight.
