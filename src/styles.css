@@ -1,0 +1,395 @@
+/* Quiet dark telemetry HUD styling for Whoop Sim. */
+
+:root {
+  --bg: #0c0f14;
+  --panel: rgba(15, 19, 27, 0.72);
+  --border: rgba(164, 184, 212, 0.16);
+  --text: #e2e9f3;
+  --muted: #8a99b0;
+  --cyan: #2ee6c5;
+  --amber: #f59e42;
+  --danger: #f06565;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#sim-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* HUD layer */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.hud-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hud-row.bottom {
+  align-items: flex-end;
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.chip-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: var(--mono);
+  transition: border-color 120ms ease;
+}
+
+.chip-btn:hover {
+  border-color: rgba(226, 233, 243, 0.45);
+}
+
+#hud-mode[data-mode='angle'] {
+  color: var(--cyan);
+  border-color: rgba(46, 230, 197, 0.38);
+}
+
+#hud-mode[data-mode='acro'] {
+  color: var(--amber);
+  border-color: rgba(245, 158, 66, 0.42);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.connected {
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgba(46, 230, 197, 0.7);
+}
+
+/* Telemetry timing panel */
+.timing-panel {
+  display: flex;
+  gap: 14px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.metric-label {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.metric-val {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* FPV subtle center reticle */
+#fpv-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0.42;
+}
+
+#fpv-reticle::before,
+#fpv-reticle::after {
+  content: '';
+  position: absolute;
+  background: #e2e9f3;
+}
+
+#fpv-reticle::before {
+  left: 50%;
+  top: 7px;
+  width: 1px;
+  height: 14px;
+  transform: translateX(-50%);
+}
+
+#fpv-reticle::after {
+  top: 50%;
+  left: 7px;
+  height: 1px;
+  width: 14px;
+  transform: translateY(-50%);
+}
+
+/* Center toast banner */
+#hud-banner {
+  position: fixed;
+  left: 50%;
+  top: 66px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: rgba(15, 22, 32, 0.85);
+  border: 1px solid rgba(46, 230, 197, 0.35);
+  color: var(--cyan);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  transition: opacity 150ms ease;
+  pointer-events: none;
+}
+
+#hud-banner.visible {
+  opacity: 1;
+}
+
+#hud-banner.warn {
+  color: var(--danger);
+  border-color: rgba(240, 101, 101, 0.45);
+}
+
+/* Bottom left: throttle bar + speed */
+.throttle-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+
+.throttle-track {
+  position: relative;
+  width: 8px;
+  height: 46px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.throttle-hover-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 55%;
+  height: 1px;
+  background: rgba(226, 233, 243, 0.55);
+}
+
+#hud-throttle-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: var(--cyan);
+}
+
+.throttle-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 62px;
+}
+
+/* Bottom center: live stick visualizer */
+.sticks {
+  display: flex;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.stick-pad {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  border: 1px solid rgba(164, 184, 212, 0.22);
+  background: rgba(8, 11, 16, 0.55);
+}
+
+.stick-pad::before,
+.stick-pad::after {
+  content: '';
+  position: absolute;
+  background: rgba(164, 184, 212, 0.14);
+}
+
+.stick-pad::before {
+  left: 50%;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+}
+
+.stick-pad::after {
+  top: 50%;
+  left: 2px;
+  right: 2px;
+  height: 1px;
+}
+
+.stick-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+
+/* Bottom right: quiet controls legend */
+.hint-chip {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+/* Pause overlay */
+#pause-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 12, 17, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+#pause-overlay[hidden] {
+  display: none;
+}
+
+.pause-card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px 22px;
+  border-radius: 8px;
+  background: #131822;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pause-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pause-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pause-grid strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.pause-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pause-actions button {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #1c2432;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pause-actions button:hover {
+  border-color: var(--cyan);
+}
+
+#file-protocol-notice {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 24px;
+  z-index: 50;
+}
+
+#file-protocol-notice.visible {
+  display: flex;
+}

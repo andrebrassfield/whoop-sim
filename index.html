@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Whoop Sim</title>
+  <link rel="stylesheet" href="./src/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="sim-canvas" aria-label="FPV tinywhoop flight simulator"></canvas>
+
+  <div id="fpv-reticle" aria-hidden="true"></div>
+  <div id="hud-banner" role="status" aria-live="polite"></div>
+
+  <div id="hud">
+    <div class="hud-row top">
+      <div class="hud-group">
+        <div class="chip" title="Active flight input">
+          <span id="hud-connection-dot" class="dot"></span>
+          <span id="hud-connection">Keyboard</span>
+        </div>
+        <button id="hud-mode" class="chip chip-btn" type="button" data-mode="angle" title="Toggle Angle / Acro (1 or Circle/Triangle)">
+          ANGLE
+        </button>
+        <button id="hud-camera" class="chip chip-btn" type="button" title="Toggle FPV / Chase / Orbit (C or Touchpad/Share)">
+          FPV
+        </button>
+      </div>
+
+      <div class="timing-panel">
+        <div class="metric">
+          <span class="metric-label">Gate</span>
+          <span id="hud-gate" class="metric-val">1 / 7</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Lap</span>
+          <span id="hud-lap-current" class="metric-val">00:00.00</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Best</span>
+          <span id="hud-lap-best" class="metric-val">--:--.--</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-row bottom">
+      <div class="throttle-box">
+        <div class="throttle-track" title="Throttle (tick marks 55% hover)">
+          <div class="throttle-hover-mark"></div>
+          <div id="hud-throttle-fill"></div>
+        </div>
+        <div class="throttle-stats">
+          <span class="metric-label">Thr</span>
+          <span id="hud-throttle-text" class="metric-val">0%</span>
+          <span id="hud-speed" class="metric-label">0.0 m/s</span>
+        </div>
+      </div>
+
+      <div class="sticks" aria-hidden="true">
+        <div class="stick-pad"><div id="stick-dot-left" class="stick-dot"></div></div>
+        <div class="stick-pad"><div id="stick-dot-right" class="stick-dot"></div></div>
+      </div>
+
+      <div class="hint-chip">
+        Mode: O/Tri (1) | Reset: Sq/R1 (R) | Restart: L1/X (T) | Cam: Pad (C) | Pause: Opt (P) | Audio: M
+      </div>
+    </div>
+  </div>
+
+  <div id="pause-overlay" hidden>
+    <div class="pause-card">
+      <div class="pause-title">Paused</div>
+      <div class="pause-grid">
+        <div><strong>Left Stick / W S A D</strong></div><div>Throttle + Yaw</div>
+        <div><strong>Right Stick / Arrows</strong></div><div>Pitch + Roll</div>
+        <div><strong>Circle or Triangle / 1</strong></div><div>Toggle Angle / Acro</div>
+        <div><strong>Square or R1 / R</strong></div><div>Reset to launch pad</div>
+        <div><strong>L1 or Cross / T</strong></div><div>Restart course</div>
+        <div><strong>Touchpad or Share / C</strong></div><div>Cycle FPV / Chase / Orbit</div>
+        <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
+        <div><strong>M</strong></div><div>Toggle prop audio</div>
+      </div>
+      <div class="pause-actions">
+        <button id="btn-resume" type="button">Resume</button>
+        <button id="btn-restart" type="button">Restart Course</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="file-protocol-notice">
+    <div class="pause-card">
+      <div class="pause-title">Local Server Required</div>
+      <p style="font-size: 13px; color: var(--muted); line-height: 1.5;">
+        Browser security blocks ES modules over file:// URLs. Start the local server from the repo root:
+      </p>
+      <pre style="padding: 10px; background: #0c0f14; border-radius: 6px; font-size: 12px; color: var(--cyan);">./play.sh</pre>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+  <script>
+    window.addEventListener('load', function () {
+      if (!window.__WHOOP_SIM_BOOTED && window.location.protocol === 'file:') {
+        var el = document.getElementById('file-protocol-notice');
+        if (el) el.classList.add('visible');
+      }
+    });
+  </script>
+</body>
+</html>
