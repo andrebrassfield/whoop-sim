@@ -1,16 +1,26 @@
-// Persistent settings manager backed by localStorage.
-// Defaults stay v1's proven Whoop values while supporting per-class presets and overrides.
+// Persistent settings manager backed by localStorage (v3, migrating v2 values).
+// Defaults keep v1/v2 proven Whoop values while supporting per-class presets and v3 FX toggles.
 
 import { DEFAULT_SETTINGS, DRONE_CLASSES, getDroneClass } from './config.js';
 
-const STORAGE_KEY = 'whoop_sim_v2_settings';
+const STORAGE_KEY_V3 = 'whoop_sim_v3_settings';
+const STORAGE_KEY_V2 = 'whoop_sim_v2_settings';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
 export class SettingsManager {
-  constructor(validMapIds = ['neon-bando', 'gym-whoop', 'moonlit-rooftops', 'abandoned-factory']) {
+  constructor(
+    validMapIds = [
+      'neon-bando',
+      'gym-whoop',
+      'moonlit-rooftops',
+      'abandoned-factory',
+      'flooded-quarry',
+      'neon-downtown',
+    ]
+  ) {
     this.validMapIds = new Set(validMapIds);
     this.listeners = new Set();
     this.values = this._load();
@@ -19,7 +29,8 @@ export class SettingsManager {
   _load() {
     const out = { ...DEFAULT_SETTINGS };
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw =
+        window.localStorage.getItem(STORAGE_KEY_V3) || window.localStorage.getItem(STORAGE_KEY_V2);
       if (!raw) return out;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return out;
@@ -33,7 +44,15 @@ export class SettingsManager {
       if (parsed.spawnMode === 'race' || parsed.spawnMode === 'free') {
         out.spawnMode = parsed.spawnMode;
       }
-      if (typeof parsed.ghostEnabled === 'boolean') out.ghostEnabled = parsed.ghostEnabled;
+      if (typeof parsed.ghostEnabled === 'boolean') {
+        out.ghostEnabled = parsed.ghostEnabled;
+      }
+      if (['both', 'pb', 'friend', 'off'].includes(parsed.ghostMode)) {
+        out.ghostMode = parsed.ghostMode;
+        out.ghostEnabled = parsed.ghostMode !== 'off';
+      } else if (parsed.ghostEnabled === false) {
+        out.ghostMode = 'off';
+      }
       if (Number.isFinite(parsed.pitchRollCenter)) {
         out.pitchRollCenter = clamp(Math.round(parsed.pitchRollCenter), 80, 480);
       }
@@ -57,11 +76,22 @@ export class SettingsManager {
       }
       if (typeof parsed.invertYaw === 'boolean') out.invertYaw = parsed.invertYaw;
       if (typeof parsed.invertPitch === 'boolean') out.invertPitch = parsed.invertPitch;
+      if (['auto', 'dualsense', 'dji-rc2', 'generic-rc'].includes(parsed.controllerPreset)) {
+        out.controllerPreset = parsed.controllerPreset;
+      }
       if (Number.isFinite(parsed.audioVolume)) {
         out.audioVolume = clamp(Math.round(parsed.audioVolume * 100) / 100, 0, 1);
       }
+      if (Number.isFinite(parsed.ambienceVolume)) {
+        out.ambienceVolume = clamp(Math.round(parsed.ambienceVolume * 100) / 100, 0, 1);
+      }
       if (typeof parsed.audioMuted === 'boolean') out.audioMuted = parsed.audioMuted;
       if (typeof parsed.showSchool === 'boolean') out.showSchool = parsed.showSchool;
+      if (typeof parsed.hudBatterySag === 'boolean') out.hudBatterySag = parsed.hudBatterySag;
+      if (typeof parsed.hudDistanceStatic === 'boolean') {
+        out.hudDistanceStatic = parsed.hudDistanceStatic;
+      }
+      if (typeof parsed.crashFxEnabled === 'boolean') out.crashFxEnabled = parsed.crashFxEnabled;
     } catch {
       // Ignore storage errors
     }
@@ -70,7 +100,7 @@ export class SettingsManager {
 
   _save() {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.values));
+      window.localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(this.values));
     } catch {
       // Ignore storage quota or private mode
     }
@@ -93,9 +123,17 @@ export class SettingsManager {
 
   set(key, value) {
     if (this.values[key] === value) return;
+    const changed = [key];
     this.values[key] = value;
+    if (key === 'ghostMode') {
+      this.values.ghostEnabled = value !== 'off';
+      changed.push('ghostEnabled');
+    } else if (key === 'ghostEnabled') {
+      this.values.ghostMode = value ? (this.values.ghostMode === 'off' ? 'both' : this.values.ghostMode) : 'off';
+      changed.push('ghostMode');
+    }
     this._save();
-    this._emit([key]);
+    this._emit(changed);
   }
 
   // Switching drone class loads that class's authentic rate, expo, FOV, and tilt profile.

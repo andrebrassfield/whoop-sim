@@ -1,5 +1,6 @@
-// Central tunable configuration for Whoop Sim v2.
-// Preserves v1 proven defaults for the 75mm Whoop class and adds Toothpick + 5-Inch classes.
+// Central tunable configuration for Whoop Sim v3.
+// Preserves v1/v2 proven defaults for the 75mm Whoop class and adds battery sag
+// profiles, medal multipliers, and v3 feature defaults.
 
 export const PHYSICS = {
   fixedDt: 1 / 120,
@@ -14,7 +15,7 @@ export const PHYSICS = {
     crashFloorSpeed: 2.7,
     tumbleImpulseScale: 4.8,
     tumbleDuration: 0.42,
-    autoResetDelay: 1.4,
+    autoResetDelay: 1.15,
   },
 };
 
@@ -40,18 +41,20 @@ export const CAMERA = {
   chaseLerp: 8.5,
 
   orbitFov: 60,
+  photoFov: 65,
 };
 
-// Three selectable drone classes, each with real flight tuning, drag, tilt, and audio character.
+// Three selectable drone classes, each with real flight tuning, drag, tilt, battery, and audio character.
 export const DRONE_CLASSES = {
   whoop: {
     id: 'whoop',
     name: '75mm Whoop',
     shortName: 'WHOOP',
-    summary: 'Hover ~55%, gentle rates, ducted frame. Best for learning.',
+    summary: 'Hover ~55%, gentle rates, ducted frame, 1S LiPo. Best for learning.',
     mass: 0.032,
     radius: 0.085,
     hoverThrottle: 0.55,
+    medalTimeScale: 1.0,
     // Exact v1 quadratic throttle curve: 0.55 -> 1.00 g, 1.00 -> 2.60 g
     thrustLinear: 0.8626,
     thrustQuadratic: 1.7374,
@@ -63,6 +66,15 @@ export const DRONE_CLASSES = {
     propwashStrength: 0.35,
     crashFloorSpeed: 2.8,
     tumbleSpeedThreshold: 1.9,
+    battery: {
+      cells: 1,
+      fullCellV: 4.35,
+      nominalCellV: 3.85,
+      lowCellV: 3.45,
+      emptyCellV: 3.25,
+      sagPerThrottleV: 0.38,
+      drainSeconds: 210,
+    },
     rates: {
       pitchRollCenter: 220,
       pitchRollMax: 600,
@@ -108,10 +120,11 @@ export const DRONE_CLASSES = {
     id: 'toothpick',
     name: '3-Inch Toothpick',
     shortName: 'TOOTHPICK',
-    summary: 'Mid thrust-to-weight (hover ~42%), snappier acro rates.',
+    summary: 'Mid thrust-to-weight (hover ~42%), snappier acro rates, 4S LiPo.',
     mass: 0.11,
     radius: 0.115,
     hoverThrottle: 0.42,
+    medalTimeScale: 0.78,
     // 0.42 -> 1.00 g, 1.00 -> 4.10 g
     thrustLinear: 1.15,
     thrustQuadratic: 2.95,
@@ -123,6 +136,15 @@ export const DRONE_CLASSES = {
     propwashStrength: 0.55,
     crashFloorSpeed: 3.4,
     tumbleSpeedThreshold: 2.2,
+    battery: {
+      cells: 4,
+      fullCellV: 4.2,
+      nominalCellV: 3.8,
+      lowCellV: 3.45,
+      emptyCellV: 3.25,
+      sagPerThrottleV: 0.44,
+      drainSeconds: 260,
+    },
     rates: {
       pitchRollCenter: 260,
       pitchRollMax: 760,
@@ -168,10 +190,11 @@ export const DRONE_CLASSES = {
     id: 'fiveinch',
     name: '5-Inch Freestyle',
     shortName: '5-INCH',
-    summary: 'High thrust-to-weight (hover ~30%), aggressive acro, 35 deg uptilt.',
+    summary: 'High thrust-to-weight (hover ~30%), aggressive acro, 35 deg uptilt, 6S LiPo.',
     mass: 0.62,
     radius: 0.155,
     hoverThrottle: 0.3,
+    medalTimeScale: 0.64,
     // 0.30 -> 1.00 g, 1.00 -> 7.66 g
     thrustLinear: 1.48,
     thrustQuadratic: 6.18,
@@ -183,6 +206,15 @@ export const DRONE_CLASSES = {
     propwashStrength: 0.78,
     crashFloorSpeed: 4.2,
     tumbleSpeedThreshold: 2.6,
+    battery: {
+      cells: 6,
+      fullCellV: 4.2,
+      nominalCellV: 3.8,
+      lowCellV: 3.45,
+      emptyCellV: 3.25,
+      sagPerThrottleV: 0.52,
+      drainSeconds: 240,
+    },
     rates: {
       pitchRollCenter: 320,
       pitchRollMax: 920,
@@ -231,12 +263,13 @@ export function getDroneClass(id) {
   return DRONE_CLASSES[id] || DRONE_CLASSES.whoop;
 }
 
-// Default settings match v1 proven values (Whoop class, Angle mode, 120 FOV, 25 tilt, 0.06 deadzone).
+// Default settings match v1/v2 proven values while enabling v3 cosmetic HUD and ambience.
 export const DEFAULT_SETTINGS = {
   mapId: 'neon-bando',
   droneId: 'whoop',
   spawnMode: 'race', // 'race' | 'free'
   ghostEnabled: true,
+  ghostMode: 'both', // 'both' | 'pb' | 'friend' | 'off'
   pitchRollCenter: DRONE_CLASSES.whoop.rates.pitchRollCenter,
   pitchRollMax: DRONE_CLASSES.whoop.rates.pitchRollMax,
   yawMax: DRONE_CLASSES.whoop.rates.yawMax,
@@ -246,7 +279,12 @@ export const DEFAULT_SETTINGS = {
   deadzone: INPUT.deadzone,
   invertYaw: false,
   invertPitch: false,
+  controllerPreset: 'auto', // 'auto' | 'dualsense' | 'dji-rc2' | 'generic-rc'
   audioVolume: 0.6,
+  ambienceVolume: 0.45,
   audioMuted: false,
   showSchool: true,
+  hudBatterySag: true,
+  hudDistanceStatic: true,
+  crashFxEnabled: true,
 };
