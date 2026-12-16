@@ -1,8 +1,19 @@
-// Procedural Web Audio engine: per-class motor hum, angular-rate prop rasp,
-// airspeed + gust wind noise, and subtle gate/lap/school cues.
-// Default ON (arms automatically on first user gesture), mute on M.
+// Procedural Web Audio engine for Whoop Sim v3:
+// Per-class 3-oscillator motor synth + angular-rate pitch load, airspeed wind,
+// per-map procedural ambient soundscapes (rain, warehouse hum, gym HVAC, rooftop wind,
+// foundry rumble, quarry water/breeze), gate pass whoosh, crash thud + motor stutter,
+// UI navigation clicks, and musical chimes. Default ON; mute on M.
 
 import { getDroneClass } from './config.js';
+
+const AMBIENCE_PROFILES = {
+  bando: { noiseFreq: 190, noiseQ: 1.4, noiseGain: 0.018, droneHz: 60, droneGain: 0.014, wave: 'sine' },
+  gym: { noiseFreq: 310, noiseQ: 0.9, noiseGain: 0.015, droneHz: 95, droneGain: 0.008, wave: 'sine' },
+  rooftops: { noiseFreq: 420, noiseQ: 1.8, noiseGain: 0.032, droneHz: 72, droneGain: 0.009, wave: 'triangle' },
+  factory: { noiseFreq: 140, noiseQ: 1.2, noiseGain: 0.026, droneHz: 48, droneGain: 0.022, wave: 'sawtooth' },
+  quarry: { noiseFreq: 860, noiseQ: 0.7, noiseGain: 0.026, droneHz: 110, droneGain: 0.007, wave: 'sine' },
+  downtown: { noiseFreq: 1650, noiseQ: 0.55, noiseGain: 0.042, droneHz: 64, droneGain: 0.015, wave: 'triangle' },
+};
 
 export class AudioEngine {
   constructor() {
@@ -17,13 +28,22 @@ export class AudioEngine {
     this.windFilter = null;
     this.windSource = null;
 
+    this.ambNoiseGain = null;
+    this.ambNoiseFilter = null;
+    this.ambDroneOsc = null;
+    this.ambDroneGain = null;
+    this.noiseBuffer = null;
+
     this.muted = false;
     this.volume = 0.6;
+    this.ambienceVolume = 0.45;
+    this.ambienceType = 'bando';
     this.droneClass = getDroneClass('whoop');
     this.initialized = false;
+    this.stutterTimer = 0;
   }
 
-  configure({ droneId, volume, muted }) {
+  configure({ droneId, volume, ambienceVolume, muted, ambienceType }) {
     if (droneId) {
       this.droneClass = getDroneClass(droneId);
       this._applyClassProfile();
@@ -31,17 +51,22 @@ export class AudioEngine {
     if (Number.isFinite(volume)) {
       this.volume = Math.max(0, Math.min(1, volume));
     }
+    if (Number.isFinite(ambienceVolume)) {
+      this.ambienceVolume = Math.max(0, Math.min(1, ambienceVolume));
+    }
     if (typeof muted === 'boolean') {
       this.muted = muted;
+    }
+    if (ambienceType && AMBIENCE_PROFILES[ambienceType]) {
+      this.ambienceType = ambienceType;
+      this._applyAmbienceProfile();
     }
     this._syncMasterGain();
   }
 
   arm() {
     if (this.muted) return;
-    if (!this.initialized) {
-      this._init();
-    }
+    if (!this.initialized) this._init();
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -49,9 +74,7 @@ export class AudioEngine {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (!this.muted) {
-      this.arm();
-    }
+    if (!this.muted) this.arm();
     this._syncMasterGain();
     return !this.muted;
   }
@@ -66,7 +89,7 @@ export class AudioEngine {
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
       this.masterGain.connect(this.ctx.destination);
 
-      // Motor synth chain: 3 oscillators -> bandpass filter -> motorGain -> master
+      // Motor synth chain
       this.motorFilter = this.ctx.createBiquadFilter();
       this.motorFilter.type = 'bandpass';
       this.motorFilter.frequency.value = this.droneClass.audio.filterBaseHz;
@@ -97,18 +120,19 @@ export class AudioEngine {
       this.oscB.start();
       this.oscSub.start();
 
-      // Wind noise chain: looping noise buffer -> bandpass filter -> windGain -> master
+      // Shared softened pink noise buffer for wind, ambience, whoosh, and crash debris
       const bufferSize = this.ctx.sampleRate * 2;
       const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       let lastOut = 0;
       for (let i = 0; i < bufferSize; i += 1) {
-        // Softened pink-ish noise so wind never sounds harsh
         const white = Math.random() * 2 - 1;
-        lastOut = (lastOut + 0.06 * white) / 1.06;
-        data[i] = lastOut * 2.4;
+        lastOut = (lastOut + 0.08 * white) / 1.08;
+        data[i] = lastOut * 2.2;
       }
+      this.noiseBuffer = noiseBuffer;
 
+      // Airspeed wind chain
       this.windSource = this.ctx.createBufferSource();
       this.windSource.buffer = noiseBuffer;
       this.windSource.loop = true;
@@ -126,7 +150,35 @@ export class AudioEngine {
       this.windGain.connect(this.masterGain);
       this.windSource.start();
 
+      // Per-map ambient soundscape chain (noise texture + subtle room/city hum oscillator)
+      const ambNoiseSrc = this.ctx.createBufferSource();
+      ambNoiseSrc.buffer = noiseBuffer;
+      ambNoiseSrc.loop = true;
+
+      this.ambNoiseFilter = this.ctx.createBiquadFilter();
+      this.ambNoiseFilter.type = 'bandpass';
+      this.ambNoiseGain = this.ctx.createGain();
+      this.ambNoiseGain.gain.value = 0;
+
+      ambNoiseSrc.connect(this.ambNoiseFilter);
+      this.ambNoiseFilter.connect(this.ambNoiseGain);
+      this.ambNoiseGain.connect(this.masterGain);
+      ambNoiseSrc.start();
+
+      this.ambDroneOsc = this.ctx.createOscillator();
+      const ambDroneLp = this.ctx.createBiquadFilter();
+      ambDroneLp.type = 'lowpass';
+      ambDroneLp.frequency.value = 180;
+      this.ambDroneGain = this.ctx.createGain();
+      this.ambDroneGain.gain.value = 0;
+
+      this.ambDroneOsc.connect(ambDroneLp);
+      ambDroneLp.connect(this.ambDroneGain);
+      this.ambDroneGain.connect(this.masterGain);
+      this.ambDroneOsc.start();
+
       this._applyClassProfile();
+      this._applyAmbienceProfile();
       this.initialized = true;
     } catch {
       this.initialized = false;
@@ -142,27 +194,45 @@ export class AudioEngine {
     this.motorFilter.Q.value = a.filterQ;
   }
 
+  _applyAmbienceProfile() {
+    if (!this.initialized || !this.ctx || !this.ambNoiseFilter) return;
+    const p = AMBIENCE_PROFILES[this.ambienceType] || AMBIENCE_PROFILES.bando;
+    const now = this.ctx.currentTime;
+    this.ambNoiseFilter.frequency.setTargetAtTime(p.noiseFreq, now, 0.2);
+    this.ambNoiseFilter.Q.setTargetAtTime(p.noiseQ, now, 0.2);
+    this.ambDroneOsc.type = p.wave;
+    this.ambDroneOsc.frequency.setTargetAtTime(p.droneHz, now, 0.2);
+  }
+
   _syncMasterGain() {
     if (!this.ctx || !this.masterGain) return;
     const target = this.muted ? 0 : this.volume;
     this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
   }
 
-  update({ throttle, speed, angSpeed, windIntensity, paused, crashed }) {
+  update({ throttle, speed, angSpeed, windIntensity, paused, crashed, dt = 0.016 }) {
     if (!this.initialized || !this.ctx || !this.motorGain) return;
     const now = this.ctx.currentTime;
 
     if (this.muted || paused || this.ctx.state !== 'running') {
       this.motorGain.gain.setTargetAtTime(0, now, 0.04);
       this.windGain.gain.setTargetAtTime(0, now, 0.05);
+      if (this.ambNoiseGain) this.ambNoiseGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this.ambDroneGain) this.ambDroneGain.gain.setTargetAtTime(0, now, 0.08);
       return;
+    }
+
+    if (this.stutterTimer > 0) {
+      this.stutterTimer = Math.max(0, this.stutterTimer - dt);
     }
 
     const a = this.droneClass.audio;
     const thr = crashed ? 0 : Math.max(0, Math.min(1, throttle));
-    // Angular velocity adds realistic prop-load pitch bump during flips and hard turns
     const rateLoad = Math.min(0.28, (angSpeed || 0) * 0.025);
     const pitchDrive = thr + rateLoad * (0.25 + thr * 0.75);
+
+    const stutterChop =
+      this.stutterTimer > 0 ? (Math.sin(now * 85) > 0 ? 1.0 : 0.12) : 1.0;
 
     const baseHz = a.baseHz + pitchDrive * a.spanHz;
     this.oscA.frequency.setTargetAtTime(baseHz, now, 0.025);
@@ -172,16 +242,22 @@ export class AudioEngine {
     const filterHz = a.filterBaseHz + pitchDrive * a.filterSpanHz;
     this.motorFilter.frequency.setTargetAtTime(filterHz, now, 0.03);
 
-    const motorVol = (thr > 0.03 ? 0.018 + thr * 0.052 : 0.004) * a.gainScale;
-    this.motorGain.gain.setTargetAtTime(motorVol, now, 0.035);
+    const motorVol =
+      (thr > 0.03 ? 0.018 + thr * 0.052 : 0.004) * a.gainScale * stutterChop;
+    this.motorGain.gain.setTargetAtTime(motorVol, now, 0.025);
 
-    // Wind noise tracks airspeed + optional rooftop gust ambient
     const speedNorm = Math.min(1, (speed || 0) / 18);
     const ambientWind = Math.max(0, Math.min(1, windIntensity || 0));
     const windLevel = Math.min(1, speedNorm * 0.85 + ambientWind * 0.22);
     const windHz = 220 + speedNorm * 950 + ambientWind * 180;
     this.windFilter.frequency.setTargetAtTime(windHz, now, 0.06);
     this.windGain.gain.setTargetAtTime(windLevel * 0.075, now, 0.06);
+
+    // Per-map ambient soundscape
+    const p = AMBIENCE_PROFILES[this.ambienceType] || AMBIENCE_PROFILES.bando;
+    const ambScale = this.ambienceVolume;
+    this.ambNoiseGain.gain.setTargetAtTime(p.noiseGain * ambScale, now, 0.14);
+    this.ambDroneGain.gain.setTargetAtTime(p.droneGain * ambScale, now, 0.14);
   }
 
   playTone(freq, duration = 0.09, gainLevel = 0.055, type = 'sine', delay = 0) {
@@ -192,7 +268,7 @@ export class AudioEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(gainLevel, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(gainLevel, now + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(g);
     g.connect(this.masterGain);
@@ -200,7 +276,85 @@ export class AudioEngine {
     osc.stop(now + duration + 0.02);
   }
 
+  playUiClick(accent = false) {
+    this.playTone(accent ? 920 : 680, 0.024, 0.026, 'triangle', 0);
+  }
+
+  playGateWhoosh() {
+    if (!this.initialized || !this.ctx || !this.noiseBuffer || this.muted || this.ctx.state !== 'running') {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.6;
+    filter.frequency.setValueAtTime(1450, now);
+    filter.frequency.exponentialRampToValueAtTime(280, now + 0.2);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.exponentialRampToValueAtTime(0.095, now + 0.035);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.24);
+  }
+
+  playCrashFx(strength = 0.8, isFatalCrash = false) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const amp = Math.max(0.2, Math.min(1, strength));
+
+    // Low impact thud
+    const thudOsc = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    thudOsc.type = 'triangle';
+    thudOsc.frequency.setValueAtTime(125 * (0.8 + amp * 0.4), now);
+    thudOsc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.16 * amp, now + 0.008);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+    thudOsc.connect(thudGain);
+    thudGain.connect(this.masterGain);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.21);
+
+    // Static / scrape burst
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = isFatalCrash ? 1200 : 760;
+      bp.Q.value = 0.9;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.12 * amp, now + 0.01);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + (isFatalCrash ? 0.34 : 0.14));
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + (isFatalCrash ? 0.36 : 0.16));
+    }
+
+    // Trigger motor stutter chop + brief ESC sputter bursts on crash
+    if (isFatalCrash) {
+      this.stutterTimer = 0.55;
+      this.playTone(this.droneClass.audio.baseHz * 1.1, 0.055, 0.045, 'sawtooth', 0.08);
+      this.playTone(this.droneClass.audio.baseHz * 0.85, 0.06, 0.04, 'sawtooth', 0.17);
+      this.playTone(this.droneClass.audio.baseHz * 0.65, 0.07, 0.032, 'sawtooth', 0.27);
+    }
+  }
+
   playGateChime(faster = null) {
+    this.playGateWhoosh();
     if (faster === true) {
       this.playTone(660, 0.08, 0.045, 'triangle', 0);
       this.playTone(880, 0.1, 0.045, 'triangle', 0.06);
@@ -212,6 +366,7 @@ export class AudioEngine {
   }
 
   playLapChime(isNewBest) {
+    this.playGateWhoosh();
     const notes = isNewBest ? [587, 784, 988, 1175] : [523, 659, 784];
     notes.forEach((hz, idx) => {
       this.playTone(hz, 0.14, 0.05, 'triangle', idx * 0.07);

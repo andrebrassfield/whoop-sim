@@ -1,16 +1,13 @@
-// Fixed-timestep multi-class FPV flight physics:
-// Betaflight Actual Rates, Angle mode, quadratic thrust/drag, subtle propwash,
-// optional rooftop wind gusts, and AABB collision + tumble response.
+// Fixed-timestep multi-class FPV flight physics for Whoop Sim v3:
+// Betaflight Actual Rates, Angle/Acro flight controllers, quadratic thrust/drag,
+// descent propwash, wind gusts, static + dynamic AABB collisions, crash/impact
+// signals, respawn-at-last-gate support, and cosmetic LiPo battery sag.
 
 import * as THREE from 'three';
 import { PHYSICS, getDroneClass } from './config.js';
 
 const DEG2RAD = Math.PI / 180;
 
-/**
- * Betaflight Actual Rates curve.
- * Guarantees exact 0 at stick center and exact +/- maxRate at +/- 1.0 deflection.
- */
 export function applyActualRates(stick, centerRateDeg, maxRateDeg, expo) {
   const x = Math.max(-1, Math.min(1, stick));
   const absX = Math.abs(x);
@@ -20,18 +17,16 @@ export function applyActualRates(stick, centerRateDeg, maxRateDeg, expo) {
   return Math.sign(x) * (centerRateDeg * absX + stickMovement * expof);
 }
 
-/**
- * Smooth quadratic throttle-to-thrust-ratio curve (in multiples of g) for a drone class.
- */
 export function throttleToG(throttle, droneClass) {
   const t = Math.max(0, Math.min(1, throttle));
   return droneClass.thrustLinear * t + droneClass.thrustQuadratic * t * t;
 }
 
 export class DronePhysics {
-  constructor({ colliders = [], bounds, spawn, droneId = 'whoop', wind = null }) {
+  constructor({ colliders = [], dynamicColliders = [], bounds, spawn, droneId = 'whoop', wind = null }) {
     this.colliders = colliders;
-    this.bounds = bounds || { minX: -18, maxX: 18, minY: 0, maxY: 12, minZ: -13, maxZ: 13 };
+    this.dynamicColliders = dynamicColliders;
+    this.bounds = bounds || { minX: -28, maxX: 28, minY: 0, maxY: 16, minZ: -20, maxZ: 20 };
     this.spawn = spawn || { x: 0, y: 0.1, z: 0, yaw: 0 };
     this.wind = wind;
 
@@ -43,13 +38,13 @@ export class DronePhysics {
       expo: this.droneClass.rates.pitchRollExpo,
     };
 
-    this.mode = 'angle'; // 'angle' (default for beginner) or 'acro'
+    this.mode = 'angle';
 
     this.position = new THREE.Vector3();
     this.prevPosition = new THREE.Vector3();
     this.velocity = new THREE.Vector3();
     this.quaternion = new THREE.Quaternion();
-    this.angularVelocity = new THREE.Vector3(); // body-frame rad/s
+    this.angularVelocity = new THREE.Vector3();
 
     this.throttle = 0;
     this.grounded = true;
@@ -60,7 +55,19 @@ export class DronePhysics {
     this.simTime = 0;
     this.currentWindStrength = 0;
 
-    // Reusable scratch objects (zero per-step allocations)
+    // Cosmetic battery voltage sag & distance telemetry
+    this.batteryCharge = 1.0;
+    this.batterySag = 0;
+    this.batteryCellV = this.droneClass.battery.fullCellV;
+    this.batteryTotalV = this.batteryCellV * this.droneClass.battery.cells;
+    this.batteryLow = false;
+    this.distanceFromLaunch = 0;
+
+    // Per-step event accumulators (zero allocations)
+    this._stepImpact = 0;
+    this._stepCrashedNow = false;
+
+    // Scratch vectors & quaternions
     this._up = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
     this._force = new THREE.Vector3();
@@ -86,8 +93,9 @@ export class DronePhysics {
     this.resetToPad();
   }
 
-  setWorld({ colliders, bounds, spawn, wind }) {
+  setWorld({ colliders, dynamicColliders, bounds, spawn, wind }) {
     this.colliders = colliders || [];
+    this.dynamicColliders = dynamicColliders || [];
     if (bounds) this.bounds = bounds;
     if (spawn) this.spawn = spawn;
     this.wind = wind || null;
@@ -100,11 +108,24 @@ export class DronePhysics {
   }
 
   applySettings(settings) {
+    const prevId = this.droneClass.id;
     this.droneClass = getDroneClass(settings.droneId);
     this.rateOverrides.pitchRollCenter = settings.pitchRollCenter;
     this.rateOverrides.pitchRollMax = settings.pitchRollMax;
     this.rateOverrides.yawMax = settings.yawMax;
     this.rateOverrides.expo = settings.expo;
+    if (prevId !== this.droneClass.id) {
+      this._resetBattery();
+    }
+  }
+
+  _resetBattery() {
+    const bat = this.droneClass.battery;
+    this.batteryCharge = 1.0;
+    this.batterySag = 0;
+    this.batteryCellV = bat.fullCellV;
+    this.batteryTotalV = bat.fullCellV * bat.cells;
+    this.batteryLow = false;
   }
 
   toggleMode() {
@@ -113,31 +134,75 @@ export class DronePhysics {
   }
 
   resetToPad() {
+    this.respawnAtPose(this.spawn, true);
+  }
+
+  respawnAtPose(pose, refreshBattery = false) {
+    const p = pose || this.spawn;
     const r = this.droneClass.radius;
-    const baseY = Number.isFinite(this.spawn.y) ? this.spawn.y : 0;
-    this.position.set(this.spawn.x, baseY + r, this.spawn.z);
+    const baseY = Number.isFinite(p.y) ? p.y : 0;
+    this.position.set(p.x, baseY + (p.isGateRespawn ? 0 : r), p.z);
     this.prevPosition.copy(this.position);
     this.velocity.set(0, 0, 0);
-    this.quaternion.setFromAxisAngle(this._axisY, this.spawn.yaw || 0);
+    this.quaternion.setFromAxisAngle(this._axisY, p.yaw || 0);
     this.angularVelocity.set(0, 0, 0);
     this.throttle = 0;
-    this.grounded = true;
+    this.grounded = !p.isGateRespawn;
     this.tumbleTimer = 0;
     this.crashed = false;
     this.autoResetTimer = 0;
     this.lastImpactStrength = 0;
+    if (refreshBattery) this._resetBattery();
+    this._updateDistance();
   }
 
-  step(dt, control) {
+  _updateDistance() {
+    const dx = this.position.x - this.spawn.x;
+    const dy = this.position.y - (this.spawn.y || 0);
+    const dz = this.position.z - this.spawn.z;
+    this.distanceFromLaunch = Math.hypot(dx, dy, dz);
+  }
+
+  _updateBattery(dt) {
+    const bat = this.droneClass.battery;
+    const load = this.crashed ? 0 : Math.pow(this.throttle, 1.55);
+    if (!this.grounded && !this.crashed) {
+      const drainRate = (0.28 + load * 1.45) / bat.drainSeconds;
+      this.batteryCharge = Math.max(0.02, this.batteryCharge - drainRate * dt);
+    }
+    const targetSag = load * bat.sagPerThrottleV;
+    const sagRate = targetSag > this.batterySag ? 5.5 : 2.2;
+    this.batterySag += (targetSag - this.batterySag) * Math.min(1, dt * sagRate);
+
+    // Realistic LiPo discharge plateau curve
+    const c = this.batteryCharge;
+    const restingV =
+      bat.emptyCellV +
+      (bat.fullCellV - bat.emptyCellV) * (0.18 * c + 0.82 * Math.pow(c, 0.52));
+    this.batteryCellV = Math.max(3.1, restingV - this.batterySag);
+    this.batteryTotalV = this.batteryCellV * bat.cells;
+    this.batteryLow = this.batteryCellV <= bat.lowCellV;
+  }
+
+  step(dt, control, getRespawnPose = null) {
     this.simTime += dt;
     this.prevPosition.copy(this.position);
-    this.lastImpactStrength = Math.max(0, this.lastImpactStrength - dt * 4.0);
+    this.lastImpactStrength = Math.max(0, this.lastImpactStrength - dt * 3.8);
+    this._stepImpact = 0;
+    this._stepCrashedNow = false;
 
     if (this.crashed) {
       this.autoResetTimer -= dt;
       if (this.autoResetTimer <= 0) {
-        this.resetToPad();
-        return { didAutoReset: true };
+        const pose = getRespawnPose ? getRespawnPose(this.spawn, this.bounds) : this.spawn;
+        this.respawnAtPose(pose, !pose?.isGateRespawn);
+        return {
+          didAutoReset: true,
+          respawnedAtGate: Boolean(pose?.isGateRespawn),
+          respawnGateId: pose?.gateId || null,
+          impactStrength: 0,
+          crashedNow: false,
+        };
       }
     }
 
@@ -148,11 +213,7 @@ export class DronePhysics {
     const cls = this.droneClass;
     this.throttle = this.crashed ? 0 : control.throttle;
 
-    // 1. Compute target body angular velocity (rad/s)
-    // Axis conventions (Three.js right-handed Y-up, forward = -Z):
-    //   Pitch forward (+1) -> negative rotation around local +X
-    //   Roll right (+1)    -> negative rotation around local +Z
-    //   Yaw right (+1)     -> negative rotation around local +Y
+    // 1. Target body angular rates
     const yawCenter = Math.min(this.rateOverrides.yawMax * 0.45, cls.rates.yawCenter);
     const yawRateDeg = applyActualRates(
       control.yaw,
@@ -177,7 +238,6 @@ export class DronePhysics {
       );
       this._targetRates.set(-pitchRateDeg * DEG2RAD, targetYawRad, -rollRateDeg * DEG2RAD);
     } else {
-      // Angle mode: extract horizontal heading, build tilted target orientation
       this._fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
       let heading = Math.atan2(-this._fwd.x, -this._fwd.z);
       if (!Number.isFinite(heading)) heading = 0;
@@ -217,28 +277,31 @@ export class DronePhysics {
       this._targetRates.set(cmdPitch, targetYawRad, cmdRoll);
     }
 
-    // 2. Blend angular velocity toward target rates (crisp stopping per Velocidrone/Freerider)
-    const authority = this.crashed ? 0 : (this.tumbleTimer > 0 ? 0.18 : 1.0);
+    // 2. Angular dynamics + descent propwash
+    const authority = this.crashed ? 0 : this.tumbleTimer > 0 ? 0.18 : 1.0;
     const hoverGate = cls.hoverThrottle * 0.94;
     const groundYawAtten = this.grounded && this.throttle < hoverGate ? 0.15 : 1.0;
 
     if (authority > 0) {
       const blend = 1 - Math.exp((-dt * authority) / cls.rateResponseTau);
-      this.angularVelocity.x += (this._targetRates.x * groundYawAtten - this.angularVelocity.x) * blend;
-      this.angularVelocity.y += (this._targetRates.y * groundYawAtten - this.angularVelocity.y) * blend;
-      this.angularVelocity.z += (this._targetRates.z * groundYawAtten - this.angularVelocity.z) * blend;
+      this.angularVelocity.x +=
+        (this._targetRates.x * groundYawAtten - this.angularVelocity.x) * blend;
+      this.angularVelocity.y +=
+        (this._targetRates.y * groundYawAtten - this.angularVelocity.y) * blend;
+      this.angularVelocity.z +=
+        (this._targetRates.z * groundYawAtten - this.angularVelocity.z) * blend;
     }
 
-    // Subtle propwash oscillation when descending fast into dirty air
     if (!this.grounded && !this.crashed && this.velocity.y < -2.2 && this.throttle > 0.15) {
       const wash = Math.min(1, (-this.velocity.y - 2.2) * 0.22) * cls.propwashStrength;
       this.angularVelocity.x += Math.sin(this.simTime * 37) * wash * dt * 8.0;
       this.angularVelocity.z += Math.cos(this.simTime * 43) * wash * dt * 8.0;
     }
 
-    const angDamp = this.tumbleTimer > 0 || this.crashed
-      ? cls.tumbleAngularDamping
-      : cls.angularDamping * 0.25;
+    const angDamp =
+      this.tumbleTimer > 0 || this.crashed
+        ? cls.tumbleAngularDamping
+        : cls.angularDamping * 0.25;
     this.angularVelocity.multiplyScalar(Math.exp(-angDamp * dt));
 
     const omegaMag = this.angularVelocity.length();
@@ -248,17 +311,18 @@ export class DronePhysics {
       this.quaternion.multiply(this._qDelta).normalize();
     }
 
-    // 3. Linear forces: thrust along local +Y, gravity, wind-relative linear + quadratic drag
+    // 3. Linear forces: thrust, gravity, wind-relative drag
     this._up.set(0, 1, 0).applyQuaternion(this.quaternion);
     const thrustAccel = throttleToG(this.throttle, cls) * PHYSICS.gravity;
 
-    // Optional rooftop wind gust vector
     this._windVec.set(0, 0, 0);
     this.currentWindStrength = 0;
     if (this.wind && !this.grounded) {
       const altFactor = Math.min(1.35, 0.45 + Math.max(0, this.position.y) * 0.08);
-      const gust = 1 + Math.sin(this.simTime * this.wind.gustFreq) * 0.55
-        + Math.cos(this.simTime * this.wind.gustFreq * 2.13 + this.position.x * 0.08) * 0.35;
+      const gust =
+        1 +
+        Math.sin(this.simTime * this.wind.gustFreq) * 0.55 +
+        Math.cos(this.simTime * this.wind.gustFreq * 2.13 + this.position.x * 0.08) * 0.35;
       this._windVec.set(
         this.wind.base[0] * gust * altFactor,
         (this.wind.base[1] || 0) * gust * altFactor,
@@ -267,7 +331,6 @@ export class DronePhysics {
       this.currentWindStrength = Math.min(1, this._windVec.length() / 5.5);
     }
 
-    // Air-relative velocity so wind pushes quad smoothly via drag
     this._airVel.subVectors(this.velocity, this._windVec);
     const airSpeed = this._airVel.length();
 
@@ -280,12 +343,15 @@ export class DronePhysics {
     this.velocity.addScaledVector(this._force, dt);
     this.position.addScaledVector(this.velocity, dt);
 
-    // 4. Resolve collisions against map boundary and obstacle AABBs
+    // 4. Resolve collisions against bounds, static solids, and dynamic movers
     this.grounded = false;
     this._resolveBoundsCollisions();
-    this._resolveObstacleCollisions();
+    this._resolveObstacleList(this.colliders);
+    if (this.dynamicColliders.length > 0) {
+      this._resolveObstacleList(this.dynamicColliders);
+    }
 
-    // Check for upside-down stall on floor/surface
+    // Upside-down ground stall triggers crash
     if (this.grounded && !this.crashed) {
       this._up.set(0, 1, 0).applyQuaternion(this.quaternion);
       if (this._up.y < 0.25 && this.velocity.length() < 1.2) {
@@ -293,12 +359,21 @@ export class DronePhysics {
       }
     }
 
-    return { didAutoReset: false };
+    this._updateBattery(dt);
+    this._updateDistance();
+
+    return {
+      didAutoReset: false,
+      respawnedAtGate: false,
+      impactStrength: this._stepImpact,
+      crashedNow: this._stepCrashedNow,
+    };
   }
 
   _triggerCrash() {
     if (this.crashed) return;
     this.crashed = true;
+    this._stepCrashedNow = true;
     this.autoResetTimer = PHYSICS.collision.autoResetDelay;
   }
 
@@ -316,8 +391,10 @@ export class DronePhysics {
     const bounceSpeed = impactSpeed > 0.35 ? impactSpeed * col.restitution : 0;
     this.velocity.copy(this._vTan).addScaledVector(normal, bounceSpeed);
 
-    if (impactSpeed > 0.4) {
-      this.lastImpactStrength = Math.min(1, impactSpeed / 4.5);
+    if (impactSpeed > 0.45) {
+      const strength = Math.min(1, impactSpeed / 4.8);
+      this.lastImpactStrength = Math.max(this.lastImpactStrength, strength);
+      this._stepImpact = Math.max(this._stepImpact, strength);
     }
 
     if (impactSpeed > cls.tumbleSpeedThreshold) {
@@ -333,6 +410,8 @@ export class DronePhysics {
 
     if (isFloor && impactSpeed > cls.crashFloorSpeed) {
       this._triggerCrash();
+    } else if (!isFloor && impactSpeed > cls.crashFloorSpeed * 1.45) {
+      this._triggerCrash();
     }
   }
 
@@ -341,7 +420,6 @@ export class DronePhysics {
     const b = this.bounds;
     const settleThr = this.droneClass.hoverThrottle * 0.98;
 
-    // Floor
     if (this.position.y < b.minY + r) {
       this.position.y = b.minY + r;
       this.grounded = true;
@@ -353,14 +431,12 @@ export class DronePhysics {
       }
     }
 
-    // Ceiling / sky cap
     if (this.position.y > b.maxY - r) {
       this.position.y = b.maxY - r;
       this._normal.set(0, -1, 0);
       this._applyBounce(this._normal, false);
     }
 
-    // West / East
     if (this.position.x < b.minX + r) {
       this.position.x = b.minX + r;
       this._normal.set(1, 0, 0);
@@ -371,7 +447,6 @@ export class DronePhysics {
       this._applyBounce(this._normal, false);
     }
 
-    // North / South
     if (this.position.z < b.minZ + r) {
       this.position.z = b.minZ + r;
       this._normal.set(0, 0, 1);
@@ -383,13 +458,15 @@ export class DronePhysics {
     }
   }
 
-  _resolveObstacleCollisions() {
+  _resolveObstacleList(list) {
     const r = this.droneClass.radius;
     const rSq = r * r;
     const settleThr = this.droneClass.hoverThrottle * 0.98;
 
-    for (let i = 0; i < this.colliders.length; i += 1) {
-      const box = this.colliders[i];
+    for (let i = 0; i < list.length; i += 1) {
+      const box = list[i];
+      if (box.maxX <= box.minX) continue;
+
       this._closest.set(
         Math.max(box.minX, Math.min(this.position.x, box.maxX)),
         Math.max(box.minY, Math.min(this.position.y, box.maxY)),

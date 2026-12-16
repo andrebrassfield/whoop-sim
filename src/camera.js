@@ -1,5 +1,7 @@
-// Camera rig supporting 3 views (FPV, Chase, Orbit) with dynamic FOV, camera tilt,
-// per-class buzz/offset, and dynamic map bounds clamping.
+// Camera rig for Whoop Sim v3:
+// Supports FPV (live FOV/tilt/motor buzz/crash screen shake), Chase, Orbit,
+// cinematic Menu Idle Orbit behind Pause/Settings, Replay camera override,
+// and free-fly Photo Mode camera (WASD/QE + drag look + scroll FOV).
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -10,6 +12,7 @@ const MODES = ['fpv', 'chase', 'orbit'];
 
 export class CameraRig {
   constructor(domElement) {
+    this.domElement = domElement;
     this.modeIndex = 0; // Start immediately in FPV
     this.fpvFov = CAMERA.fpvFov;
     this.fpvUptiltDeg = CAMERA.fpvUptiltDeg;
@@ -18,25 +21,39 @@ export class CameraRig {
     this.chaseDistance = CAMERA.chaseDistance;
     this.chaseHeight = CAMERA.chaseHeight;
 
-    this.bounds = { minX: -18, maxX: 18, minY: 0, maxY: 12, minZ: -13, maxZ: 13 };
-    this.orbitDefaultPos = { x: 0, y: 15, z: 19 };
-    this.orbitDefaultTarget = { x: 0, y: 2, z: 0 };
+    this.bounds = { minX: -28, maxX: 28, minY: 0, maxY: 16, minZ: -20, maxZ: 20 };
+    this.orbitDefaultPos = { x: 0, y: 20, z: 30 };
+    this.orbitDefaultTarget = { x: 0, y: 3.5, z: 0 };
 
     this.camera = new THREE.PerspectiveCamera(
       this.fpvFov,
       window.innerWidth / window.innerHeight,
       0.03,
-      240
+      360
     );
 
     this.orbitControls = new OrbitControls(this.camera, domElement);
     this.orbitControls.enableDamping = true;
     this.orbitControls.dampingFactor = 0.08;
-    this.orbitControls.maxDistance = 75;
+    this.orbitControls.maxDistance = 110;
     this.orbitControls.minDistance = 1.5;
     this.orbitControls.enabled = false;
 
+    // Impact / crash damped screen shake trauma [0..1]
+    this.trauma = 0;
     this.shakePhase = 0;
+    this.menuOrbitAngle = 0.4;
+    this.menuOrbitActive = false;
+
+    // Photo mode state
+    this.photoActive = false;
+    this.photoFov = CAMERA.photoFov;
+    this.photoYaw = 0;
+    this.photoPitch = -0.15;
+    this._photoDragging = false;
+    this._photoLastX = 0;
+    this._photoLastY = 0;
+
     this._fpvOffset = new THREE.Vector3(
       CAMERA.fpvOffset.x,
       CAMERA.fpvOffset.y,
@@ -51,20 +68,60 @@ export class CameraRig {
     this._buzzEuler = new THREE.Euler();
     this._rotatedOffset = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
+    this._right = new THREE.Vector3();
     this._desiredPos = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
     this._chasePos = new THREE.Vector3();
     this._chaseInitialized = false;
+    this._photoEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+    this._bindPhotoListeners();
+  }
+
+  _bindPhotoListeners() {
+    this.domElement.addEventListener('pointerdown', (e) => {
+      if (!this.photoActive) return;
+      this._photoDragging = true;
+      this._photoLastX = e.clientX;
+      this._photoLastY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => {
+      this._photoDragging = false;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!this.photoActive || !this._photoDragging) return;
+      const dx = e.clientX - this._photoLastX;
+      const dy = e.clientY - this._photoLastY;
+      this._photoLastX = e.clientX;
+      this._photoLastY = e.clientY;
+      this.photoYaw -= dx * 0.0042;
+      this.photoPitch = Math.max(-1.42, Math.min(1.42, this.photoPitch - dy * 0.0042));
+    });
+    this.domElement.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.photoActive) return;
+        e.preventDefault();
+        this.photoFov = Math.max(30, Math.min(130, this.photoFov + Math.sign(e.deltaY) * 3));
+        this.camera.fov = this.photoFov;
+        this.camera.updateProjectionMatrix();
+      },
+      { passive: false }
+    );
   }
 
   get mode() {
     return MODES[this.modeIndex];
   }
 
+  addTrauma(amount) {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
   setMap(mapDef) {
     this.bounds = mapDef.bounds;
-    this.orbitDefaultPos = mapDef.orbitDefaultPos || { x: 0, y: 16, z: 20 };
-    this.orbitDefaultTarget = mapDef.orbitDefaultTarget || { x: 0, y: 2, z: 0 };
+    this.orbitDefaultPos = mapDef.orbitDefaultPos || { x: 0, y: 20, z: 30 };
+    this.orbitDefaultTarget = mapDef.orbitDefaultTarget || { x: 0, y: 3.5, z: 0 };
     this._chaseInitialized = false;
 
     if (this.mode === 'orbit') {
@@ -94,8 +151,17 @@ export class CameraRig {
     this._fpvOffset.set(cls.camera.fpvOffset.x, cls.camera.fpvOffset.y, cls.camera.fpvOffset.z);
     this._uptiltQuat.setFromAxisAngle(this._axisX, this.fpvUptiltDeg * DEG2RAD);
 
-    if (this.mode === 'fpv') {
+    if (this.mode === 'fpv' && !this.menuOrbitActive && !this.photoActive) {
       this.camera.fov = this.fpvFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  _syncFovForMode(m) {
+    const targetFov =
+      m === 'fpv' ? this.fpvFov : m === 'chase' ? CAMERA.chaseFov : CAMERA.orbitFov;
+    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+      this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -103,19 +169,14 @@ export class CameraRig {
   cycleMode(dronePos) {
     this.modeIndex = (this.modeIndex + 1) % MODES.length;
     const m = this.mode;
+    this._syncFovForMode(m);
 
     if (m === 'fpv') {
       this.orbitControls.enabled = false;
-      this.camera.fov = this.fpvFov;
-      this.camera.updateProjectionMatrix();
     } else if (m === 'chase') {
       this.orbitControls.enabled = false;
-      this.camera.fov = CAMERA.chaseFov;
-      this.camera.updateProjectionMatrix();
       this._chaseInitialized = false;
     } else {
-      this.camera.fov = CAMERA.orbitFov;
-      this.camera.updateProjectionMatrix();
       this.camera.position.set(
         this.orbitDefaultPos.x,
         this.orbitDefaultPos.y,
@@ -129,8 +190,90 @@ export class CameraRig {
       this.orbitControls.enabled = true;
       this.orbitControls.update();
     }
-
     return m;
+  }
+
+  enterPhotoMode(dronePos) {
+    this.photoActive = true;
+    this.orbitControls.enabled = false;
+    this.photoFov = CAMERA.photoFov;
+    this.camera.fov = this.photoFov;
+    this.camera.updateProjectionMatrix();
+
+    // Start framing the drone nicely from 2.8m away
+    if (dronePos) {
+      const b = this.bounds;
+      this.camera.position.set(
+        Math.max(b.minX + 0.8, Math.min(b.maxX - 0.8, dronePos.x + 2.2)),
+        Math.max(b.minY + 0.5, Math.min(b.maxY - 0.8, dronePos.y + 1.1)),
+        Math.max(b.minZ + 0.8, Math.min(b.maxZ - 0.8, dronePos.z + 2.2))
+      );
+      this.camera.lookAt(dronePos);
+      this._photoEuler.setFromQuaternion(this.camera.quaternion, 'YXZ');
+      this.photoYaw = this._photoEuler.y;
+      this.photoPitch = this._photoEuler.x;
+    }
+  }
+
+  exitPhotoMode() {
+    this.photoActive = false;
+    this._photoDragging = false;
+    this._syncFovForMode(this.mode);
+    this.orbitControls.enabled = this.mode === 'orbit';
+  }
+
+  updatePhotoMode(dt, keys, droneMeshGroup) {
+    if (droneMeshGroup) droneMeshGroup.visible = true;
+    this._photoEuler.set(this.photoPitch, this.photoYaw, 0, 'YXZ');
+    this.camera.quaternion.setFromEuler(this._photoEuler);
+
+    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 18 : 7.5;
+    this._fwd.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this._right.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+
+    const moveF = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    const moveR = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const moveU = (keys.has('KeyE') || keys.has('Space') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+
+    this.camera.position.addScaledVector(this._fwd, moveF * speed * dt);
+    this.camera.position.addScaledVector(this._right, moveR * speed * dt);
+    this.camera.position.y += moveU * speed * dt;
+
+    const b = this.bounds;
+    this.camera.position.x = Math.max(b.minX + 0.4, Math.min(b.maxX - 0.4, this.camera.position.x));
+    this.camera.position.y = Math.max(b.minY + 0.25, Math.min(b.maxY - 0.4, this.camera.position.y));
+    this.camera.position.z = Math.max(b.minZ + 0.4, Math.min(b.maxZ - 0.4, this.camera.position.z));
+  }
+
+  updateMenuOrbit(dt, droneMeshGroup) {
+    this.menuOrbitActive = true;
+    this.orbitControls.enabled = false;
+    if (droneMeshGroup) droneMeshGroup.visible = true;
+
+    if (Math.abs(this.camera.fov - 56) > 0.2) {
+      this.camera.fov = 56;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.menuOrbitAngle += dt * 0.14;
+    const b = this.bounds;
+    const rx = (b.maxX - b.minX) * 0.36;
+    const rz = (b.maxZ - b.minZ) * 0.36;
+    const cx = (b.minX + b.maxX) * 0.5;
+    const cz = (b.minZ + b.maxZ) * 0.5;
+    const alt = Math.min(b.maxY - 1.5, Math.max(6.5, (b.maxY - b.minY) * 0.56));
+
+    this.camera.position.set(
+      cx + Math.cos(this.menuOrbitAngle) * rx,
+      alt + Math.sin(this.menuOrbitAngle * 1.7) * 1.4,
+      cz + Math.sin(this.menuOrbitAngle) * rz
+    );
+    this._lookTarget.set(
+      this.orbitDefaultTarget.x,
+      this.orbitDefaultTarget.y + 1.0,
+      this.orbitDefaultTarget.z
+    );
+    this.camera.lookAt(this._lookTarget);
   }
 
   resize(width, height) {
@@ -138,23 +281,34 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt, physics, droneMeshGroup) {
-    const m = this.mode;
+  update(dt, physics, droneMeshGroup, modeOverride = null) {
+    if (this.menuOrbitActive) {
+      this.menuOrbitActive = false;
+      this._chaseInitialized = false;
+    }
+
+    const m = modeOverride || this.mode;
+    this._syncFovForMode(m);
+    this.orbitControls.enabled = m === 'orbit';
+
     if (droneMeshGroup) {
       droneMeshGroup.visible = m !== 'fpv';
     }
 
+    this.trauma = Math.max(0, this.trauma - dt * 1.9);
+    const shakeSq = this.trauma * this.trauma;
+
     if (m === 'fpv') {
-      this.shakePhase += dt * (42 + physics.throttle * 78);
+      this.shakePhase += dt * (44 + physics.throttle * 78);
 
       const buzzLevel = Math.max(0, physics.throttle - 0.08) + physics.lastImpactStrength * 1.4;
-      const ampP = this.buzzAmpPos * buzzLevel;
-      const ampR = this.buzzAmpRot * buzzLevel;
+      const ampP = this.buzzAmpPos * buzzLevel + shakeSq * 0.042;
+      const ampR = this.buzzAmpRot * buzzLevel + shakeSq * 0.14;
 
       const sx = Math.sin(this.shakePhase * 1.7) * ampP;
       const sy = Math.cos(this.shakePhase * 2.3) * ampP;
       const rx = Math.sin(this.shakePhase * 2.9) * ampR;
-      const ry = Math.cos(this.shakePhase * 1.9) * ampR * 0.6;
+      const ry = Math.cos(this.shakePhase * 1.9) * ampR * 0.7;
       const rz = Math.sin(this.shakePhase * 3.1) * ampR;
 
       this._rotatedOffset.copy(this._fpvOffset);
@@ -183,11 +337,11 @@ export class CameraRig {
         .copy(physics.position)
         .addScaledVector(this._fwd, -this.chaseDistance);
       this._desiredPos.y = Math.min(
-        b.maxY - 0.3,
-        Math.max(b.minY + 0.32, physics.position.y + this.chaseHeight)
+        b.maxY - 0.35,
+        Math.max(b.minY + 0.35, physics.position.y + this.chaseHeight)
       );
-      this._desiredPos.x = Math.max(b.minX + 0.4, Math.min(b.maxX - 0.4, this._desiredPos.x));
-      this._desiredPos.z = Math.max(b.minZ + 0.4, Math.min(b.maxZ - 0.4, this._desiredPos.z));
+      this._desiredPos.x = Math.max(b.minX + 0.45, Math.min(b.maxX - 0.45, this._desiredPos.x));
+      this._desiredPos.z = Math.max(b.minZ + 0.45, Math.min(b.maxZ - 0.45, this._desiredPos.z));
 
       if (!this._chaseInitialized) {
         this._chasePos.copy(this._desiredPos);
@@ -198,9 +352,16 @@ export class CameraRig {
       }
 
       this.camera.position.copy(this._chasePos);
+      if (shakeSq > 0.001) {
+        this.camera.position.x += Math.sin(this.shakePhase * 4.3) * shakeSq * 0.16;
+        this.camera.position.y += Math.cos(this.shakePhase * 3.7) * shakeSq * 0.16;
+      }
       this._lookTarget.copy(physics.position).addScaledVector(this._fwd, 0.7);
       this.camera.lookAt(this._lookTarget);
     } else {
+      if (modeOverride === 'orbit') {
+        this.orbitControls.target.lerp(physics.position, Math.min(1, dt * 6));
+      }
       this.orbitControls.update();
     }
   }
