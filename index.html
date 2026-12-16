@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Whoop Sim</title>
+  <title>Whoop Sim v2</title>
   <link rel="stylesheet" href="./src/styles.css">
   <script type="importmap">
     {
@@ -15,46 +15,78 @@
   </script>
 </head>
 <body>
-  <canvas id="sim-canvas" aria-label="FPV tinywhoop flight simulator"></canvas>
+  <canvas id="sim-canvas" aria-label="FPV tinywhoop and freestyle flight simulator"></canvas>
 
   <div id="fpv-reticle" aria-hidden="true"></div>
   <div id="hud-banner" role="status" aria-live="polite"></div>
 
   <div id="hud">
     <div class="hud-row top">
-      <div class="hud-group">
-        <div class="chip" title="Active flight input">
-          <span id="hud-connection-dot" class="dot"></span>
-          <span id="hud-connection">Keyboard</span>
+      <div class="hud-left-col">
+        <div class="hud-group">
+          <div class="chip" title="Active flight input">
+            <span id="hud-connection-dot" class="dot"></span>
+            <span id="hud-connection">Keyboard</span>
+          </div>
+          <button id="hud-mode" class="chip chip-btn" type="button" data-mode="angle" title="Toggle Angle / Acro (1 or Circle/Triangle)">
+            ANGLE
+          </button>
+          <button id="hud-camera" class="chip chip-btn" type="button" title="Toggle FPV / Chase / Orbit (C or Touchpad/Share)">
+            FPV
+          </button>
+          <button id="hud-map" class="chip chip-btn" type="button" title="Click to cycle map (or press O for Settings)">
+            BANDO
+          </button>
+          <button id="hud-drone" class="chip chip-btn" type="button" title="Click to cycle drone class (or press O for Settings)">
+            WHOOP
+          </button>
+          <button id="hud-audio-btn" class="chip chip-btn" type="button" title="Toggle audio (M)">
+            SFX ON
+          </button>
+          <button id="hud-school-btn" class="chip chip-btn" type="button" title="Toggle Flight School checklist (G)">
+            SCHOOL 0/4
+          </button>
+          <button id="hud-settings-btn" class="chip chip-btn chip-accent" type="button" title="Open Settings (O, Tab, or D-pad Up)">
+            SETTINGS
+          </button>
         </div>
-        <button id="hud-mode" class="chip chip-btn" type="button" data-mode="angle" title="Toggle Angle / Acro (1 or Circle/Triangle)">
-          ANGLE
-        </button>
-        <button id="hud-camera" class="chip chip-btn" type="button" title="Toggle FPV / Chase / Orbit (C or Touchpad/Share)">
-          FPV
-        </button>
+
+        <aside id="school-card" class="school-card" aria-label="Flight School challenges">
+          <div class="school-title">Flight School</div>
+          <ul id="school-list" class="school-list"></ul>
+        </aside>
       </div>
 
-      <div class="timing-panel">
-        <div class="metric">
-          <span class="metric-label">Gate</span>
-          <span id="hud-gate" class="metric-val">1 / 7</span>
+      <div class="hud-right-col">
+        <div class="timing-panel">
+          <div class="metric">
+            <span class="metric-label">Gate</span>
+            <span id="hud-gate" class="metric-val">1 / 9</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Lap</span>
+            <span id="hud-lap-num" class="metric-val">1</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Time</span>
+            <span id="hud-lap-current" class="metric-val">00:00.00</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Best</span>
+            <span id="hud-lap-best" class="metric-val">--:--.--</span>
+          </div>
         </div>
-        <div class="metric">
-          <span class="metric-label">Lap</span>
-          <span id="hud-lap-current" class="metric-val">00:00.00</span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Best</span>
-          <span id="hud-lap-best" class="metric-val">--:--.--</span>
+        <div class="timing-subrow">
+          <span id="hud-ghost-status" class="mini-chip" data-state="none">GHOST NONE</span>
+          <span id="hud-split-delta" class="split-delta" hidden></span>
         </div>
       </div>
     </div>
 
     <div class="hud-row bottom">
       <div class="throttle-box">
-        <div class="throttle-track" title="Throttle (tick marks 55% hover)">
-          <div class="throttle-hover-mark"></div>
+        <div class="throttle-track" title="Throttle (tick marks hover throttle)">
+          <div id="hud-hover-mark" class="throttle-hover-mark"></div>
           <div id="hud-throttle-fill"></div>
         </div>
         <div class="throttle-stats">
@@ -70,7 +102,7 @@
       </div>
 
       <div class="hint-chip">
-        Mode: O/Tri (1) | Reset: Sq/R1 (R) | Restart: L1/X (T) | Cam: Pad (C) | Pause: Opt (P) | Audio: M
+        Mode: O/Tri (1) | Reset: Sq/R1 (R) | Restart: L1/X (T) | Cam: Pad (C) | Pause: Opt (P) | Settings: D-Up (O) | Audio: M
       </div>
     </div>
   </div>
@@ -85,13 +117,27 @@
         <div><strong>Square or R1 / R</strong></div><div>Reset to launch pad</div>
         <div><strong>L1 or Cross / T</strong></div><div>Restart course</div>
         <div><strong>Touchpad or Share / C</strong></div><div>Cycle FPV / Chase / Orbit</div>
+        <div><strong>D-pad Up / O or Tab</strong></div><div>Settings (Maps, Drones, Rates)</div>
         <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
-        <div><strong>M</strong></div><div>Toggle prop audio</div>
+        <div><strong>M / G</strong></div><div>Mute audio / Toggle School</div>
       </div>
       <div class="pause-actions">
         <button id="btn-resume" type="button">Resume</button>
-        <button id="btn-restart" type="button">Restart Course</button>
+        <button id="btn-open-settings" type="button">Settings</button>
+        <button id="btn-restart" type="button">Restart</button>
       </div>
+    </div>
+  </div>
+
+  <div id="settings-overlay" hidden>
+    <div class="settings-card" role="dialog" aria-modal="true" aria-label="Simulator Settings">
+      <div class="settings-header">
+        <div class="pause-title">Settings</div>
+        <div class="settings-nav-hint">D-Pad / Arrows: Move &amp; Adjust | Cross / Enter: Select | Circle / Esc: Fly</div>
+        <button id="btn-settings-close" class="chip chip-btn" type="button">Close</button>
+      </div>
+      <div id="settings-list" class="settings-list"></div>
+      <div id="settings-desc" class="settings-desc"></div>
     </div>
   </div>
 

@@ -1,77 +1,10 @@
-// Minimal dark telemetry HUD + optional Web Audio prop buzz synthesizer.
+// Minimal dark telemetry HUD updater: keeps all v1 elements intact and adds
+// map/drone pills, split delta readout, lap counter, ghost badge, dynamic hover mark,
+// and compact persistent Flight School checklist.
 
-import { formatLapTime } from './race.js';
-
-export class PropAudio {
-  constructor() {
-    this.ctx = null;
-    this.oscA = null;
-    this.oscB = null;
-    this.gain = null;
-    this.enabled = false;
-  }
-
-  toggle() {
-    if (!this.enabled) {
-      this._start();
-    } else {
-      this.enabled = false;
-      if (this.gain && this.ctx) {
-        this.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-      }
-    }
-    return this.enabled;
-  }
-
-  _start() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 620;
-      filter.Q.value = 1.4;
-
-      this.gain = this.ctx.createGain();
-      this.gain.gain.value = 0;
-
-      this.oscA = this.ctx.createOscillator();
-      this.oscA.type = 'sawtooth';
-      this.oscA.frequency.value = 180;
-
-      this.oscB = this.ctx.createOscillator();
-      this.oscB.type = 'triangle';
-      this.oscB.frequency.value = 365;
-
-      this.oscA.connect(filter);
-      this.oscB.connect(filter);
-      filter.connect(this.gain);
-      this.gain.connect(this.ctx.destination);
-      this.oscA.start();
-      this.oscB.start();
-    }
-
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
-    }
-    this.enabled = true;
-  }
-
-  update(throttle, paused) {
-    if (!this.ctx || !this.gain) return;
-    if (!this.enabled || paused) {
-      this.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-      return;
-    }
-    const baseHz = 155 + throttle * 520;
-    this.oscA.frequency.setTargetAtTime(baseHz, this.ctx.currentTime, 0.03);
-    this.oscB.frequency.setTargetAtTime(baseHz * 2.03, this.ctx.currentTime, 0.03);
-    const vol = throttle > 0.04 ? 0.015 + throttle * 0.045 : 0.004;
-    this.gain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.04);
-  }
-}
+import { getDroneClass } from './config.js';
+import { getMapDef } from './maps.js';
+import { formatLapTime, formatSplitDelta } from './race.js';
 
 export class HudController {
   constructor() {
@@ -79,27 +12,46 @@ export class HudController {
     this.elConnectionDot = document.getElementById('hud-connection-dot');
     this.elMode = document.getElementById('hud-mode');
     this.elCamera = document.getElementById('hud-camera');
+    this.elMap = document.getElementById('hud-map');
+    this.elDrone = document.getElementById('hud-drone');
+    this.elSchoolBtn = document.getElementById('hud-school-btn');
+    this.elAudioBtn = document.getElementById('hud-audio-btn');
+
     this.elGate = document.getElementById('hud-gate');
+    this.elLapNum = document.getElementById('hud-lap-num');
     this.elLapCurrent = document.getElementById('hud-lap-current');
     this.elLapBest = document.getElementById('hud-lap-best');
+    this.elSplitDelta = document.getElementById('hud-split-delta');
+    this.elGhostChip = document.getElementById('hud-ghost-status');
+
     this.elSpeed = document.getElementById('hud-speed');
     this.elThrottleFill = document.getElementById('hud-throttle-fill');
     this.elThrottleText = document.getElementById('hud-throttle-text');
+    this.elHoverMark = document.getElementById('hud-hover-mark');
     this.elBanner = document.getElementById('hud-banner');
     this.elPause = document.getElementById('pause-overlay');
     this.elCrosshair = document.getElementById('fpv-reticle');
     this.elStickL = document.getElementById('stick-dot-left');
     this.elStickR = document.getElementById('stick-dot-right');
 
+    this.elSchoolCard = document.getElementById('school-card');
+    this.elSchoolList = document.getElementById('school-list');
+
     this._lastConnText = '';
     this._lastMode = '';
     this._lastCam = '';
+    this._lastMap = '';
+    this._lastDrone = '';
     this._lastGate = '';
+    this._lastLapNum = '';
     this._lastBest = '';
+    this._lastSchoolSig = '';
+    this._lastAudioSig = '';
+    this._lastGhostSig = '';
   }
 
-  update({ inputState, physics, race, cameraMode, paused }) {
-    // Connection chip
+  update({ inputState, physics, race, ghost, school, settings, cameraMode, paused, settingsOpen, audioMuted }) {
+    // Connection chip (v1 preserved)
     const connText = inputState.controllerName;
     if (connText !== this._lastConnText) {
       this._lastConnText = connText;
@@ -107,7 +59,7 @@ export class HudController {
       this.elConnectionDot.classList.toggle('connected', inputState.gamepadConnected);
     }
 
-    // Mode pill
+    // Mode pill (v1 preserved)
     const modeLabel = physics.mode === 'angle' ? 'ANGLE' : 'ACRO';
     if (modeLabel !== this._lastMode) {
       this._lastMode = modeLabel;
@@ -115,7 +67,7 @@ export class HudController {
       this.elMode.dataset.mode = physics.mode;
     }
 
-    // Camera pill
+    // Camera pill (v1 preserved)
     const camLabel = cameraMode.toUpperCase();
     if (camLabel !== this._lastCam) {
       this._lastCam = camLabel;
@@ -123,11 +75,42 @@ export class HudController {
       this.elCrosshair.hidden = cameraMode !== 'fpv';
     }
 
-    // Gate & lap readouts
+    // Map & Drone pills
+    const mapDef = getMapDef(settings.mapId);
+    const mapLabel = settings.spawnMode === 'free' ? `${mapDef.shortName} FREE` : mapDef.shortName;
+    if (mapLabel !== this._lastMap && this.elMap) {
+      this._lastMap = mapLabel;
+      this.elMap.textContent = mapLabel;
+    }
+
+    const cls = getDroneClass(settings.droneId);
+    if (cls.shortName !== this._lastDrone && this.elDrone) {
+      this._lastDrone = cls.shortName;
+      this.elDrone.textContent = cls.shortName;
+      if (this.elHoverMark) {
+        this.elHoverMark.style.bottom = `${Math.round(cls.hoverThrottle * 100)}%`;
+      }
+    }
+
+    // Audio chip state
+    const audioSig = audioMuted ? 'OFF' : 'ON';
+    if (audioSig !== this._lastAudioSig && this.elAudioBtn) {
+      this._lastAudioSig = audioSig;
+      this.elAudioBtn.textContent = audioMuted ? 'SFX OFF' : 'SFX ON';
+      this.elAudioBtn.classList.toggle('muted', audioMuted);
+    }
+
+    // Gate, Lap counter, Current, Best, Split Delta
     const gateLabel = `${race.nextGateIndex + 1} / ${race.gates.length}`;
     if (gateLabel !== this._lastGate) {
       this._lastGate = gateLabel;
       this.elGate.textContent = gateLabel;
+    }
+
+    const lapNumLabel = String(race.lapNumber);
+    if (lapNumLabel !== this._lastLapNum && this.elLapNum) {
+      this._lastLapNum = lapNumLabel;
+      this.elLapNum.textContent = lapNumLabel;
     }
 
     this.elLapCurrent.textContent = race.lapRunning
@@ -140,14 +123,36 @@ export class HudController {
       this.elLapBest.textContent = bestLabel;
     }
 
-    // Speed and throttle gauge
+    if (this.elSplitDelta) {
+      if (race.splitFlashTimer > 0 && race.lastSplitDeltaMs !== null) {
+        this.elSplitDelta.textContent = formatSplitDelta(race.lastSplitDeltaMs);
+        this.elSplitDelta.className =
+          race.lastSplitDeltaMs <= 0 ? 'split-delta faster' : 'split-delta slower';
+        this.elSplitDelta.hidden = false;
+      } else {
+        this.elSplitDelta.hidden = true;
+      }
+    }
+
+    if (this.elGhostChip) {
+      const ghostSig = !settings.ghostEnabled
+        ? 'OFF'
+        : (ghost.hasGhost() ? (ghost.activePose.visible ? 'LIVE' : 'READY') : 'NONE');
+      if (ghostSig !== this._lastGhostSig) {
+        this._lastGhostSig = ghostSig;
+        this.elGhostChip.textContent = `GHOST ${ghostSig}`;
+        this.elGhostChip.dataset.state = ghostSig.toLowerCase();
+      }
+    }
+
+    // Speed and throttle gauge (v1 preserved)
     const speedMs = physics.velocity.length();
     this.elSpeed.textContent = `${speedMs.toFixed(1)} m/s`;
     const thrPct = Math.round(physics.throttle * 100);
     this.elThrottleFill.style.height = `${thrPct}%`;
     this.elThrottleText.textContent = `${thrPct}%`;
 
-    // Live Mode 2 stick preview dots
+    // Live Mode 2 stick preview dots (v1 preserved)
     const lx = inputState.yaw * 14;
     const ly = -(inputState.throttle * 2 - 1) * 14;
     const rx = inputState.roll * 14;
@@ -155,7 +160,33 @@ export class HudController {
     this.elStickL.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px)`;
     this.elStickR.style.transform = `translate(${rx.toFixed(1)}px, ${ry.toFixed(1)}px)`;
 
-    // Status banner (crash auto-reset or gate/lap toast)
+    // Flight School compact checklist
+    const items = school.getItems();
+    const doneCount = school.getCompletedCount();
+    const schoolSig = `${settings.showSchool}|${doneCount}|${items.map((i) => `${i.done}:${i.detail}`).join(',')}`;
+    if (schoolSig !== this._lastSchoolSig) {
+      this._lastSchoolSig = schoolSig;
+      if (this.elSchoolBtn) {
+        this.elSchoolBtn.textContent = `SCHOOL ${doneCount}/${items.length}`;
+      }
+      if (this.elSchoolCard) {
+        this.elSchoolCard.hidden = !settings.showSchool;
+      }
+      if (this.elSchoolList && settings.showSchool) {
+        this.elSchoolList.innerHTML = items
+          .map(
+            (item) =>
+              `<li class="school-item${item.done ? ' done' : ''}">` +
+              `<span class="school-check">${item.done ? '[x]' : '[ ]'}</span>` +
+              `<span class="school-label">${item.label}</span>` +
+              `<span class="school-detail">${item.detail}</span>` +
+              `</li>`
+          )
+          .join('');
+      }
+    }
+
+    // Status banner (v1 crash auto-reset or gate/lap/school toast)
     if (physics.crashed) {
       this.elBanner.textContent = `Crashed, resetting (${physics.autoResetTimer.toFixed(1)}s) or press R / Square`;
       this.elBanner.classList.add('visible', 'warn');
@@ -167,7 +198,7 @@ export class HudController {
       this.elBanner.classList.remove('visible', 'warn');
     }
 
-    // Pause overlay
-    this.elPause.hidden = !paused;
+    // Pause overlay (hidden when settings overlay is open so modals never stack awkwardly)
+    this.elPause.hidden = !paused || settingsOpen;
   }
 }

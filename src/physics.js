@@ -1,8 +1,9 @@
-// Fixed-timestep tinywhoop flight physics, Betaflight Actual Rates, Angle mode,
-// quadratic drag, and AABB collision + tumble response.
+// Fixed-timestep multi-class FPV flight physics:
+// Betaflight Actual Rates, Angle mode, quadratic thrust/drag, subtle propwash,
+// optional rooftop wind gusts, and AABB collision + tumble response.
 
 import * as THREE from 'three';
-import { LAUNCH_PAD, PHYSICS, ROOM } from './config.js';
+import { PHYSICS, getDroneClass } from './config.js';
 
 const DEG2RAD = Math.PI / 180;
 
@@ -20,17 +21,28 @@ export function applyActualRates(stick, centerRateDeg, maxRateDeg, expo) {
 }
 
 /**
- * Smooth quadratic throttle-to-thrust-ratio curve (in multiples of g).
- * 0.00 -> 0.00 g, 0.50 -> 0.866 g, 0.55 -> 1.00 g (hover), 1.00 -> 2.60 g.
+ * Smooth quadratic throttle-to-thrust-ratio curve (in multiples of g) for a drone class.
  */
-export function throttleToG(throttle) {
+export function throttleToG(throttle, droneClass) {
   const t = Math.max(0, Math.min(1, throttle));
-  return PHYSICS.thrustLinear * t + PHYSICS.thrustQuadratic * t * t;
+  return droneClass.thrustLinear * t + droneClass.thrustQuadratic * t * t;
 }
 
 export class DronePhysics {
-  constructor(colliders) {
+  constructor({ colliders = [], bounds, spawn, droneId = 'whoop', wind = null }) {
     this.colliders = colliders;
+    this.bounds = bounds || { minX: -18, maxX: 18, minY: 0, maxY: 12, minZ: -13, maxZ: 13 };
+    this.spawn = spawn || { x: 0, y: 0.1, z: 0, yaw: 0 };
+    this.wind = wind;
+
+    this.droneClass = getDroneClass(droneId);
+    this.rateOverrides = {
+      pitchRollCenter: this.droneClass.rates.pitchRollCenter,
+      pitchRollMax: this.droneClass.rates.pitchRollMax,
+      yawMax: this.droneClass.rates.yawMax,
+      expo: this.droneClass.rates.pitchRollExpo,
+    };
+
     this.mode = 'angle'; // 'angle' (default for beginner) or 'acro'
 
     this.position = new THREE.Vector3();
@@ -45,11 +57,15 @@ export class DronePhysics {
     this.crashed = false;
     this.autoResetTimer = 0;
     this.lastImpactStrength = 0;
+    this.simTime = 0;
+    this.currentWindStrength = 0;
 
     // Reusable scratch objects (zero per-step allocations)
     this._up = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
     this._force = new THREE.Vector3();
+    this._airVel = new THREE.Vector3();
+    this._windVec = new THREE.Vector3();
     this._targetRates = new THREE.Vector3();
     this._qYaw = new THREE.Quaternion();
     this._qPitch = new THREE.Quaternion();
@@ -70,16 +86,39 @@ export class DronePhysics {
     this.resetToPad();
   }
 
+  setWorld({ colliders, bounds, spawn, wind }) {
+    this.colliders = colliders || [];
+    if (bounds) this.bounds = bounds;
+    if (spawn) this.spawn = spawn;
+    this.wind = wind || null;
+    this.resetToPad();
+  }
+
+  setSpawn(spawn) {
+    this.spawn = spawn;
+    this.resetToPad();
+  }
+
+  applySettings(settings) {
+    this.droneClass = getDroneClass(settings.droneId);
+    this.rateOverrides.pitchRollCenter = settings.pitchRollCenter;
+    this.rateOverrides.pitchRollMax = settings.pitchRollMax;
+    this.rateOverrides.yawMax = settings.yawMax;
+    this.rateOverrides.expo = settings.expo;
+  }
+
   toggleMode() {
     this.mode = this.mode === 'angle' ? 'acro' : 'angle';
     return this.mode;
   }
 
   resetToPad() {
-    this.position.set(LAUNCH_PAD.x, LAUNCH_PAD.y, LAUNCH_PAD.z);
+    const r = this.droneClass.radius;
+    const baseY = Number.isFinite(this.spawn.y) ? this.spawn.y : 0;
+    this.position.set(this.spawn.x, baseY + r, this.spawn.z);
     this.prevPosition.copy(this.position);
     this.velocity.set(0, 0, 0);
-    this.quaternion.setFromAxisAngle(this._axisY, LAUNCH_PAD.yaw);
+    this.quaternion.setFromAxisAngle(this._axisY, this.spawn.yaw || 0);
     this.angularVelocity.set(0, 0, 0);
     this.throttle = 0;
     this.grounded = true;
@@ -90,10 +129,10 @@ export class DronePhysics {
   }
 
   step(dt, control) {
+    this.simTime += dt;
     this.prevPosition.copy(this.position);
     this.lastImpactStrength = Math.max(0, this.lastImpactStrength - dt * 4.0);
 
-    // Handle auto-reset countdown after a hard crash / inverted tumble
     if (this.crashed) {
       this.autoResetTimer -= dt;
       if (this.autoResetTimer <= 0) {
@@ -106,6 +145,7 @@ export class DronePhysics {
       this.tumbleTimer = Math.max(0, this.tumbleTimer - dt);
     }
 
+    const cls = this.droneClass;
     this.throttle = this.crashed ? 0 : control.throttle;
 
     // 1. Compute target body angular velocity (rad/s)
@@ -113,26 +153,27 @@ export class DronePhysics {
     //   Pitch forward (+1) -> negative rotation around local +X
     //   Roll right (+1)    -> negative rotation around local +Z
     //   Yaw right (+1)     -> negative rotation around local +Y
+    const yawCenter = Math.min(this.rateOverrides.yawMax * 0.45, cls.rates.yawCenter);
     const yawRateDeg = applyActualRates(
       control.yaw,
-      PHYSICS.rates.yawCenter,
-      PHYSICS.rates.yawMax,
-      PHYSICS.rates.yawExpo
+      yawCenter,
+      this.rateOverrides.yawMax,
+      this.rateOverrides.expo
     );
     const targetYawRad = -yawRateDeg * DEG2RAD;
 
     if (this.mode === 'acro') {
       const pitchRateDeg = applyActualRates(
         control.pitch,
-        PHYSICS.rates.pitchRollCenter,
-        PHYSICS.rates.pitchRollMax,
-        PHYSICS.rates.pitchRollExpo
+        this.rateOverrides.pitchRollCenter,
+        this.rateOverrides.pitchRollMax,
+        this.rateOverrides.expo
       );
       const rollRateDeg = applyActualRates(
         control.roll,
-        PHYSICS.rates.pitchRollCenter,
-        PHYSICS.rates.pitchRollMax,
-        PHYSICS.rates.pitchRollExpo
+        this.rateOverrides.pitchRollCenter,
+        this.rateOverrides.pitchRollMax,
+        this.rateOverrides.expo
       );
       this._targetRates.set(-pitchRateDeg * DEG2RAD, targetYawRad, -rollRateDeg * DEG2RAD);
     } else {
@@ -141,8 +182,8 @@ export class DronePhysics {
       let heading = Math.atan2(-this._fwd.x, -this._fwd.z);
       if (!Number.isFinite(heading)) heading = 0;
 
-      const maxTiltRad = PHYSICS.angle.maxTiltDeg * DEG2RAD;
-      const angleExpo = PHYSICS.angle.expo;
+      const maxTiltRad = cls.angle.maxTiltDeg * DEG2RAD;
+      const angleExpo = cls.angle.expo;
       const shapeStick = (v) => v * (1 - angleExpo) + v * v * v * angleExpo;
 
       const targetPitchRad = -shapeStick(control.pitch) * maxTiltRad;
@@ -155,7 +196,6 @@ export class DronePhysics {
       this._qTarget.copy(this._qYaw).multiply(this._qPitch).multiply(this._qRoll);
       this._qError.copy(this.quaternion).invert().multiply(this._qTarget);
 
-      // Ensure shortest-arc rotation
       if (this._qError.w < 0) {
         this._qError.set(-this._qError.x, -this._qError.y, -this._qError.z, -this._qError.w);
       }
@@ -170,31 +210,37 @@ export class DronePhysics {
         errRoll = (this._qError.z / sinHalf) * angle;
       }
 
-      const maxCorr = PHYSICS.angle.maxCorrectionDegPerSec * DEG2RAD;
-      const kp = PHYSICS.angle.levelKp;
+      const maxCorr = cls.angle.maxCorrectionDegPerSec * DEG2RAD;
+      const kp = cls.angle.levelKp;
       const cmdPitch = Math.max(-maxCorr, Math.min(maxCorr, errPitch * kp));
       const cmdRoll = Math.max(-maxCorr, Math.min(maxCorr, errRoll * kp));
       this._targetRates.set(cmdPitch, targetYawRad, cmdRoll);
     }
 
-    // 2. Blend angular velocity toward target rates (reduced authority while tumbling or crashed)
+    // 2. Blend angular velocity toward target rates (crisp stopping per Velocidrone/Freerider)
     const authority = this.crashed ? 0 : (this.tumbleTimer > 0 ? 0.18 : 1.0);
-    const groundYawAtten = this.grounded && this.throttle < 0.52 ? 0.15 : 1.0;
+    const hoverGate = cls.hoverThrottle * 0.94;
+    const groundYawAtten = this.grounded && this.throttle < hoverGate ? 0.15 : 1.0;
 
     if (authority > 0) {
-      const blend = 1 - Math.exp((-dt * authority) / PHYSICS.rateResponseTau);
+      const blend = 1 - Math.exp((-dt * authority) / cls.rateResponseTau);
       this.angularVelocity.x += (this._targetRates.x * groundYawAtten - this.angularVelocity.x) * blend;
       this.angularVelocity.y += (this._targetRates.y * groundYawAtten - this.angularVelocity.y) * blend;
       this.angularVelocity.z += (this._targetRates.z * groundYawAtten - this.angularVelocity.z) * blend;
     }
 
-    // Passive angular damping (stronger when tumbling/crashed so quad settles)
+    // Subtle propwash oscillation when descending fast into dirty air
+    if (!this.grounded && !this.crashed && this.velocity.y < -2.2 && this.throttle > 0.15) {
+      const wash = Math.min(1, (-this.velocity.y - 2.2) * 0.22) * cls.propwashStrength;
+      this.angularVelocity.x += Math.sin(this.simTime * 37) * wash * dt * 8.0;
+      this.angularVelocity.z += Math.cos(this.simTime * 43) * wash * dt * 8.0;
+    }
+
     const angDamp = this.tumbleTimer > 0 || this.crashed
-      ? PHYSICS.tumbleAngularDamping
-      : PHYSICS.angularDamping * 0.25;
+      ? cls.tumbleAngularDamping
+      : cls.angularDamping * 0.25;
     this.angularVelocity.multiplyScalar(Math.exp(-angDamp * dt));
 
-    // Integrate orientation using exact body-frame exponential map
     const omegaMag = this.angularVelocity.length();
     if (omegaMag > 1e-6) {
       this._axis.copy(this.angularVelocity).divideScalar(omegaMag);
@@ -202,27 +248,44 @@ export class DronePhysics {
       this.quaternion.multiply(this._qDelta).normalize();
     }
 
-    // 3. Linear forces: thrust along local +Y, gravity, linear + quadratic drag
+    // 3. Linear forces: thrust along local +Y, gravity, wind-relative linear + quadratic drag
     this._up.set(0, 1, 0).applyQuaternion(this.quaternion);
-    const thrustAccel = throttleToG(this.throttle) * PHYSICS.gravity;
-    const speed = this.velocity.length();
+    const thrustAccel = throttleToG(this.throttle, cls) * PHYSICS.gravity;
+
+    // Optional rooftop wind gust vector
+    this._windVec.set(0, 0, 0);
+    this.currentWindStrength = 0;
+    if (this.wind && !this.grounded) {
+      const altFactor = Math.min(1.35, 0.45 + Math.max(0, this.position.y) * 0.08);
+      const gust = 1 + Math.sin(this.simTime * this.wind.gustFreq) * 0.55
+        + Math.cos(this.simTime * this.wind.gustFreq * 2.13 + this.position.x * 0.08) * 0.35;
+      this._windVec.set(
+        this.wind.base[0] * gust * altFactor,
+        (this.wind.base[1] || 0) * gust * altFactor,
+        this.wind.base[2] * gust * altFactor
+      );
+      this.currentWindStrength = Math.min(1, this._windVec.length() / 5.5);
+    }
+
+    // Air-relative velocity so wind pushes quad smoothly via drag
+    this._airVel.subVectors(this.velocity, this._windVec);
+    const airSpeed = this._airVel.length();
 
     this._force.set(0, -PHYSICS.gravity, 0);
     this._force.addScaledVector(this._up, thrustAccel);
 
-    // Aerodynamic drag (accel directly scaled so mass stays clean)
-    const dragFactor = PHYSICS.linearDrag + PHYSICS.quadraticDrag * speed;
-    this._force.addScaledVector(this.velocity, -dragFactor);
+    const dragFactor = cls.linearDrag + cls.quadraticDrag * airSpeed;
+    this._force.addScaledVector(this._airVel, -dragFactor);
 
     this.velocity.addScaledVector(this._force, dt);
     this.position.addScaledVector(this.velocity, dt);
 
-    // 4. Resolve collisions against room walls and obstacle AABBs
+    // 4. Resolve collisions against map boundary and obstacle AABBs
     this.grounded = false;
-    this._resolveRoomCollisions();
+    this._resolveBoundsCollisions();
     this._resolveObstacleCollisions();
 
-    // Check for upside-down stall on the floor
+    // Check for upside-down stall on floor/surface
     if (this.grounded && !this.crashed) {
       this._up.set(0, 1, 0).applyQuaternion(this.quaternion);
       if (this._up.y < 0.25 && this.velocity.length() < 1.2) {
@@ -245,8 +308,8 @@ export class DronePhysics {
 
     const impactSpeed = -vn;
     const col = PHYSICS.collision;
+    const cls = this.droneClass;
 
-    // Separate tangential and normal velocity
     this._vTan.copy(this.velocity).addScaledVector(normal, -vn);
     this._vTan.multiplyScalar(col.tangentialFriction);
 
@@ -254,13 +317,11 @@ export class DronePhysics {
     this.velocity.copy(this._vTan).addScaledVector(normal, bounceSpeed);
 
     if (impactSpeed > 0.4) {
-      this.lastImpactStrength = Math.min(1, impactSpeed / 4.0);
+      this.lastImpactStrength = Math.min(1, impactSpeed / 4.5);
     }
 
-    // Hard hit injects a realistic whoop tumble spin
-    if (impactSpeed > col.tumbleSpeedThreshold) {
-      const strength = (impactSpeed - col.tumbleSpeedThreshold) * col.tumbleImpulseScale;
-      // Cross normal with velocity direction for deterministic spin plus slight asymmetry
+    if (impactSpeed > cls.tumbleSpeedThreshold) {
+      const strength = (impactSpeed - cls.tumbleSpeedThreshold) * col.tumbleImpulseScale;
       this._impactImpulse.crossVectors(normal, this._vTan);
       if (this._impactImpulse.lengthSq() < 1e-4) {
         this._impactImpulse.set(normal.z + 0.6, 0.35, -normal.x + 0.4);
@@ -270,63 +331,62 @@ export class DronePhysics {
       this.tumbleTimer = Math.max(this.tumbleTimer, col.tumbleDuration);
     }
 
-    // Hitting the floor hard tumbles and starts auto-reset
-    if (isFloor && impactSpeed > col.crashFloorSpeed) {
+    if (isFloor && impactSpeed > cls.crashFloorSpeed) {
       this._triggerCrash();
     }
   }
 
-  _resolveRoomCollisions() {
-    const r = PHYSICS.radius;
-    const halfW = ROOM.width * 0.5;
-    const halfD = ROOM.depth * 0.5;
+  _resolveBoundsCollisions() {
+    const r = this.droneClass.radius;
+    const b = this.bounds;
+    const settleThr = this.droneClass.hoverThrottle * 0.98;
 
     // Floor
-    if (this.position.y < r) {
-      this.position.y = r;
+    if (this.position.y < b.minY + r) {
+      this.position.y = b.minY + r;
       this.grounded = true;
       this._normal.set(0, 1, 0);
       this._applyBounce(this._normal, true);
-      // Settle cleanly on pad/floor when low throttle and upright
-      if (this.velocity.y < 0.05 && this.throttle < 0.54) {
+      if (this.velocity.y < 0.05 && this.throttle < settleThr) {
         this.velocity.x *= 0.86;
         this.velocity.z *= 0.86;
       }
     }
 
-    // Ceiling
-    if (this.position.y > ROOM.height - r) {
-      this.position.y = ROOM.height - r;
+    // Ceiling / sky cap
+    if (this.position.y > b.maxY - r) {
+      this.position.y = b.maxY - r;
       this._normal.set(0, -1, 0);
       this._applyBounce(this._normal, false);
     }
 
-    // West / East walls
-    if (this.position.x < -halfW + r) {
-      this.position.x = -halfW + r;
+    // West / East
+    if (this.position.x < b.minX + r) {
+      this.position.x = b.minX + r;
       this._normal.set(1, 0, 0);
       this._applyBounce(this._normal, false);
-    } else if (this.position.x > halfW - r) {
-      this.position.x = halfW - r;
+    } else if (this.position.x > b.maxX - r) {
+      this.position.x = b.maxX - r;
       this._normal.set(-1, 0, 0);
       this._applyBounce(this._normal, false);
     }
 
-    // North / South walls
-    if (this.position.z < -halfD + r) {
-      this.position.z = -halfD + r;
+    // North / South
+    if (this.position.z < b.minZ + r) {
+      this.position.z = b.minZ + r;
       this._normal.set(0, 0, 1);
       this._applyBounce(this._normal, false);
-    } else if (this.position.z > halfD - r) {
-      this.position.z = halfD - r;
+    } else if (this.position.z > b.maxZ - r) {
+      this.position.z = b.maxZ - r;
       this._normal.set(0, 0, -1);
       this._applyBounce(this._normal, false);
     }
   }
 
   _resolveObstacleCollisions() {
-    const r = PHYSICS.radius;
+    const r = this.droneClass.radius;
     const rSq = r * r;
+    const settleThr = this.droneClass.hoverThrottle * 0.98;
 
     for (let i = 0; i < this.colliders.length; i += 1) {
       const box = this.colliders[i];
@@ -345,7 +405,6 @@ export class DronePhysics {
         this._normal.copy(this._delta).divideScalar(dist);
         this.position.addScaledVector(this._normal, r - dist);
       } else {
-        // Sphere center penetrated inside AABB: push out along shallowest axis
         const penLeft = this.position.x - box.minX;
         const penRight = box.maxX - this.position.x;
         const penBottom = this.position.y - box.minY;
@@ -376,7 +435,13 @@ export class DronePhysics {
       }
 
       const isTopSurface = this._normal.y > 0.7;
-      if (isTopSurface) this.grounded = true;
+      if (isTopSurface) {
+        this.grounded = true;
+        if (this.velocity.y < 0.05 && this.throttle < settleThr) {
+          this.velocity.x *= 0.86;
+          this.velocity.z *= 0.86;
+        }
+      }
       this._applyBounce(this._normal, isTopSurface);
     }
   }

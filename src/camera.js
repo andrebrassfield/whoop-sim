@@ -1,12 +1,9 @@
-// Camera rig supporting 3 views:
-//   1. FPV: rigidly mounted on drone nose with 25 deg uptilt, 120 deg FOV,
-//           and subtle throttle-linked motor buzz camera shake.
-//   2. Chase: smooth third-person follow camera for learning gate layout.
-//   3. Orbit: free Three.js OrbitControls overview of the room and course.
+// Camera rig supporting 3 views (FPV, Chase, Orbit) with dynamic FOV, camera tilt,
+// per-class buzz/offset, and dynamic map bounds clamping.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CAMERA } from './config.js';
+import { CAMERA, getDroneClass } from './config.js';
 
 const DEG2RAD = Math.PI / 180;
 const MODES = ['fpv', 'chase', 'orbit'];
@@ -14,18 +11,29 @@ const MODES = ['fpv', 'chase', 'orbit'];
 export class CameraRig {
   constructor(domElement) {
     this.modeIndex = 0; // Start immediately in FPV
+    this.fpvFov = CAMERA.fpvFov;
+    this.fpvUptiltDeg = CAMERA.fpvUptiltDeg;
+    this.buzzAmpPos = CAMERA.fpvBuzzAmpPos;
+    this.buzzAmpRot = CAMERA.fpvBuzzAmpRot;
+    this.chaseDistance = CAMERA.chaseDistance;
+    this.chaseHeight = CAMERA.chaseHeight;
+
+    this.bounds = { minX: -18, maxX: 18, minY: 0, maxY: 12, minZ: -13, maxZ: 13 };
+    this.orbitDefaultPos = { x: 0, y: 15, z: 19 };
+    this.orbitDefaultTarget = { x: 0, y: 2, z: 0 };
+
     this.camera = new THREE.PerspectiveCamera(
-      CAMERA.fpvFov,
+      this.fpvFov,
       window.innerWidth / window.innerHeight,
       0.03,
-      60
+      240
     );
 
     this.orbitControls = new OrbitControls(this.camera, domElement);
     this.orbitControls.enableDamping = true;
     this.orbitControls.dampingFactor = 0.08;
-    this.orbitControls.maxDistance = 18;
-    this.orbitControls.minDistance = 1.2;
+    this.orbitControls.maxDistance = 75;
+    this.orbitControls.minDistance = 1.5;
     this.orbitControls.enabled = false;
 
     this.shakePhase = 0;
@@ -36,8 +44,9 @@ export class CameraRig {
     );
     this._uptiltQuat = new THREE.Quaternion().setFromAxisAngle(
       new THREE.Vector3(1, 0, 0),
-      CAMERA.fpvUptiltDeg * DEG2RAD
+      this.fpvUptiltDeg * DEG2RAD
     );
+    this._axisX = new THREE.Vector3(1, 0, 0);
     this._buzzQuat = new THREE.Quaternion();
     this._buzzEuler = new THREE.Euler();
     this._rotatedOffset = new THREE.Vector3();
@@ -52,13 +61,52 @@ export class CameraRig {
     return MODES[this.modeIndex];
   }
 
+  setMap(mapDef) {
+    this.bounds = mapDef.bounds;
+    this.orbitDefaultPos = mapDef.orbitDefaultPos || { x: 0, y: 16, z: 20 };
+    this.orbitDefaultTarget = mapDef.orbitDefaultTarget || { x: 0, y: 2, z: 0 };
+    this._chaseInitialized = false;
+
+    if (this.mode === 'orbit') {
+      this.camera.position.set(
+        this.orbitDefaultPos.x,
+        this.orbitDefaultPos.y,
+        this.orbitDefaultPos.z
+      );
+      this.orbitControls.target.set(
+        this.orbitDefaultTarget.x,
+        this.orbitDefaultTarget.y,
+        this.orbitDefaultTarget.z
+      );
+      this.orbitControls.update();
+    }
+  }
+
+  applySettings(settings) {
+    const cls = getDroneClass(settings.droneId);
+    this.fpvFov = settings.cameraFov;
+    this.fpvUptiltDeg = settings.cameraTilt;
+    this.buzzAmpPos = cls.camera.buzzAmpPos;
+    this.buzzAmpRot = cls.camera.buzzAmpRot;
+    this.chaseDistance = cls.camera.chaseDistance;
+    this.chaseHeight = cls.camera.chaseHeight;
+
+    this._fpvOffset.set(cls.camera.fpvOffset.x, cls.camera.fpvOffset.y, cls.camera.fpvOffset.z);
+    this._uptiltQuat.setFromAxisAngle(this._axisX, this.fpvUptiltDeg * DEG2RAD);
+
+    if (this.mode === 'fpv') {
+      this.camera.fov = this.fpvFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   cycleMode(dronePos) {
     this.modeIndex = (this.modeIndex + 1) % MODES.length;
     const m = this.mode;
 
     if (m === 'fpv') {
       this.orbitControls.enabled = false;
-      this.camera.fov = CAMERA.fpvFov;
+      this.camera.fov = this.fpvFov;
       this.camera.updateProjectionMatrix();
     } else if (m === 'chase') {
       this.orbitControls.enabled = false;
@@ -69,14 +117,14 @@ export class CameraRig {
       this.camera.fov = CAMERA.orbitFov;
       this.camera.updateProjectionMatrix();
       this.camera.position.set(
-        CAMERA.orbitDefaultPos.x,
-        CAMERA.orbitDefaultPos.y,
-        CAMERA.orbitDefaultPos.z
+        this.orbitDefaultPos.x,
+        this.orbitDefaultPos.y,
+        this.orbitDefaultPos.z
       );
       this.orbitControls.target.set(
-        dronePos ? dronePos.x * 0.35 : CAMERA.orbitDefaultTarget.x,
-        CAMERA.orbitDefaultTarget.y,
-        dronePos ? dronePos.z * 0.35 : CAMERA.orbitDefaultTarget.z
+        dronePos ? dronePos.x * 0.35 : this.orbitDefaultTarget.x,
+        this.orbitDefaultTarget.y,
+        dronePos ? dronePos.z * 0.35 : this.orbitDefaultTarget.z
       );
       this.orbitControls.enabled = true;
       this.orbitControls.update();
@@ -90,17 +138,18 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt, physics, whoopMeshGroup) {
+  update(dt, physics, droneMeshGroup) {
     const m = this.mode;
-    whoopMeshGroup.visible = m !== 'fpv';
+    if (droneMeshGroup) {
+      droneMeshGroup.visible = m !== 'fpv';
+    }
 
     if (m === 'fpv') {
       this.shakePhase += dt * (42 + physics.throttle * 78);
 
-      // Subtle high-frequency motor buzz scaled by throttle + brief impact jolt
       const buzzLevel = Math.max(0, physics.throttle - 0.08) + physics.lastImpactStrength * 1.4;
-      const ampP = CAMERA.fpvBuzzAmpPos * buzzLevel;
-      const ampR = CAMERA.fpvBuzzAmpRot * buzzLevel;
+      const ampP = this.buzzAmpPos * buzzLevel;
+      const ampR = this.buzzAmpRot * buzzLevel;
 
       const sx = Math.sin(this.shakePhase * 1.7) * ampP;
       const sy = Math.cos(this.shakePhase * 2.3) * ampP;
@@ -121,7 +170,6 @@ export class CameraRig {
         .multiply(this._uptiltQuat)
         .multiply(this._buzzQuat);
     } else if (m === 'chase') {
-      // Follow smoothly behind horizontal heading
       this._fwd.set(0, 0, -1).applyQuaternion(physics.quaternion);
       this._fwd.y = 0;
       if (this._fwd.lengthSq() < 1e-4) {
@@ -130,13 +178,16 @@ export class CameraRig {
         this._fwd.normalize();
       }
 
+      const b = this.bounds;
       this._desiredPos
         .copy(physics.position)
-        .addScaledVector(this._fwd, -CAMERA.chaseDistance);
-      this._desiredPos.y = Math.min(3.32, Math.max(0.28, physics.position.y + CAMERA.chaseHeight));
-      // Keep chase camera inside room bounds
-      this._desiredPos.x = Math.max(-5.7, Math.min(5.7, this._desiredPos.x));
-      this._desiredPos.z = Math.max(-3.7, Math.min(3.7, this._desiredPos.z));
+        .addScaledVector(this._fwd, -this.chaseDistance);
+      this._desiredPos.y = Math.min(
+        b.maxY - 0.3,
+        Math.max(b.minY + 0.32, physics.position.y + this.chaseHeight)
+      );
+      this._desiredPos.x = Math.max(b.minX + 0.4, Math.min(b.maxX - 0.4, this._desiredPos.x));
+      this._desiredPos.z = Math.max(b.minZ + 0.4, Math.min(b.maxZ - 0.4, this._desiredPos.z));
 
       if (!this._chaseInitialized) {
         this._chasePos.copy(this._desiredPos);
@@ -147,7 +198,7 @@ export class CameraRig {
       }
 
       this.camera.position.copy(this._chasePos);
-      this._lookTarget.copy(physics.position).addScaledVector(this._fwd, 0.55);
+      this._lookTarget.copy(physics.position).addScaledVector(this._fwd, 0.7);
       this.camera.lookAt(this._lookTarget);
     } else {
       this.orbitControls.update();

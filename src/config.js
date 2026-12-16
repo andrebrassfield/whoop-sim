@@ -1,58 +1,12 @@
-// Central tunable configuration for Whoop Sim.
-
-export const ROOM = {
-  width: 12.0,  // X: -6.0 to +6.0
-  height: 3.5,  // Y:  0.0 to +3.5
-  depth: 8.0,   // Z: -4.0 to +4.0
-};
-
-export const LAUNCH_PAD = {
-  x: -4.0,
-  y: 0.085,
-  z: 2.75,
-  yaw: 0.0, // Facing -Z straight toward Gate 1
-};
+// Central tunable configuration for Whoop Sim v2.
+// Preserves v1 proven defaults for the 75mm Whoop class and adds Toothpick + 5-Inch classes.
 
 export const PHYSICS = {
   fixedDt: 1 / 120,
   maxFrameDt: 0.05,
   gravity: 9.81,
-  mass: 0.032,          // 32 g tinywhoop
-  radius: 0.085,        // 75 mm ducted frame bounding sphere
 
-  // Quadratic throttle curve: f(t) = a*t + b*t^2 in units of g
-  // f(0.00) = 0.00 g, f(0.50) = 0.866 g (DualSense center), f(0.55) = 1.00 g (hover), f(1.00) = 2.60 g
-  thrustLinear: 0.8626,
-  thrustQuadratic: 1.7374,
-
-  // Aerodynamic drag tuned for realistic indoor whoop speed (roughly 5 to 7.5 m/s)
-  linearDrag: 0.52,
-  quadraticDrag: 0.24,
-
-  // Motor / PID angular response lag (seconds) and passive damping
-  rateResponseTau: 0.032,
-  angularDamping: 2.2,
-  tumbleAngularDamping: 1.35,
-
-  // Betaflight Actual Rates defaults (deg/s)
-  rates: {
-    pitchRollCenter: 220,
-    pitchRollMax: 600,
-    pitchRollExpo: 0.25,
-    yawCenter: 160,
-    yawMax: 400,
-    yawExpo: 0.25,
-  },
-
-  // Angle mode self-leveling parameters
-  angle: {
-    maxTiltDeg: 45,
-    expo: 0.15,
-    levelKp: 8.5,
-    maxCorrectionDegPerSec: 460,
-  },
-
-  // Collision and crash response
+  // Collision and crash response (shared baseline; scaled subtly by class)
   collision: {
     restitution: 0.28,
     tangentialFriction: 0.62,
@@ -81,88 +35,218 @@ export const CAMERA = {
   fpvBuzzAmpRot: 0.0065,
 
   chaseFov: 78,
-  chaseDistance: 1.15,
-  chaseHeight: 0.42,
+  chaseDistance: 1.35,
+  chaseHeight: 0.48,
   chaseLerp: 8.5,
 
   orbitFov: 60,
-  orbitDefaultPos: { x: 0.0, y: 5.8, z: 7.4 },
-  orbitDefaultTarget: { x: 0.0, y: 1.0, z: -0.2 },
 };
 
-export const OBSTACLES = [
-  {
-    id: 'sofa',
-    label: 'Sofa',
-    center: [-1.2, 0.42, -2.5],
-    size: [3.2, 0.84, 1.05],
-    color: 0x262d3a,
+// Three selectable drone classes, each with real flight tuning, drag, tilt, and audio character.
+export const DRONE_CLASSES = {
+  whoop: {
+    id: 'whoop',
+    name: '75mm Whoop',
+    shortName: 'WHOOP',
+    summary: 'Hover ~55%, gentle rates, ducted frame. Best for learning.',
+    mass: 0.032,
+    radius: 0.085,
+    hoverThrottle: 0.55,
+    // Exact v1 quadratic throttle curve: 0.55 -> 1.00 g, 1.00 -> 2.60 g
+    thrustLinear: 0.8626,
+    thrustQuadratic: 1.7374,
+    linearDrag: 0.52,
+    quadraticDrag: 0.24,
+    rateResponseTau: 0.032,
+    angularDamping: 2.2,
+    tumbleAngularDamping: 1.35,
+    propwashStrength: 0.35,
+    crashFloorSpeed: 2.8,
+    tumbleSpeedThreshold: 1.9,
+    rates: {
+      pitchRollCenter: 220,
+      pitchRollMax: 600,
+      pitchRollExpo: 0.25,
+      yawCenter: 160,
+      yawMax: 400,
+      yawExpo: 0.25,
+    },
+    angle: {
+      maxTiltDeg: 45,
+      expo: 0.15,
+      levelKp: 8.5,
+      maxCorrectionDegPerSec: 460,
+    },
+    camera: {
+      fpvFov: 120,
+      fpvUptiltDeg: 25,
+      fpvOffset: { x: 0, y: 0.028, z: -0.042 },
+      buzzAmpPos: 0.0022,
+      buzzAmpRot: 0.0065,
+      chaseDistance: 1.2,
+      chaseHeight: 0.42,
+    },
+    audio: {
+      baseHz: 175,
+      spanHz: 540,
+      harmMult: 2.04,
+      subMult: 0.5,
+      filterBaseHz: 620,
+      filterSpanHz: 780,
+      filterQ: 1.5,
+      waveA: 'sawtooth',
+      waveB: 'triangle',
+      gainScale: 0.95,
+    },
+    visual: {
+      accent: 0x2ee6c5,
+      scale: 1.0,
+    },
   },
-  {
-    id: 'sofa-back',
-    label: 'Sofa Back',
-    center: [-1.2, 0.68, -2.92],
-    size: [3.2, 0.44, 0.22],
-    color: 0x2b3342,
-  },
-  {
-    id: 'coffee-table',
-    label: 'Coffee Table',
-    center: [-1.2, 0.23, -0.55],
-    size: [1.6, 0.46, 0.85],
-    color: 0x322b26,
-  },
-  {
-    id: 'media-console',
-    label: 'Media Console',
-    center: [-0.8, 0.32, 3.45],
-    size: [2.6, 0.64, 0.65],
-    color: 0x272a30,
-  },
-  {
-    id: 'column-1',
-    label: 'Column',
-    center: [1.6, 1.75, -0.4],
-    size: [0.48, 3.5, 0.48],
-    color: 0x2f3644,
-  },
-  {
-    id: 'island',
-    label: 'Island Counter',
-    center: [3.8, 0.48, 0.8],
-    size: [1.2, 0.96, 2.4],
-    color: 0x2a313b,
-  },
-  {
-    id: 'bookshelf',
-    label: 'Bookshelf',
-    center: [3.8, 1.15, -3.65],
-    size: [2.2, 2.3, 0.55],
-    color: 0x2b2826,
-  },
-  {
-    id: 'credenza',
-    label: 'Side Credenza',
-    center: [-5.55, 0.4, -0.6],
-    size: [0.75, 0.8, 1.8],
-    color: 0x2a2f38,
-  },
-];
 
-export const GATE_SPEC = {
-  innerWidth: 1.25,
-  innerHeight: 1.15,
-  frameThickness: 0.075,
-  frameDepth: 0.09,
+  toothpick: {
+    id: 'toothpick',
+    name: '3-Inch Toothpick',
+    shortName: 'TOOTHPICK',
+    summary: 'Mid thrust-to-weight (hover ~42%), snappier acro rates.',
+    mass: 0.11,
+    radius: 0.115,
+    hoverThrottle: 0.42,
+    // 0.42 -> 1.00 g, 1.00 -> 4.10 g
+    thrustLinear: 1.15,
+    thrustQuadratic: 2.95,
+    linearDrag: 0.36,
+    quadraticDrag: 0.145,
+    rateResponseTau: 0.024,
+    angularDamping: 2.8,
+    tumbleAngularDamping: 1.45,
+    propwashStrength: 0.55,
+    crashFloorSpeed: 3.4,
+    tumbleSpeedThreshold: 2.2,
+    rates: {
+      pitchRollCenter: 260,
+      pitchRollMax: 760,
+      pitchRollExpo: 0.3,
+      yawCenter: 200,
+      yawMax: 520,
+      yawExpo: 0.25,
+    },
+    angle: {
+      maxTiltDeg: 52,
+      expo: 0.15,
+      levelKp: 9.4,
+      maxCorrectionDegPerSec: 540,
+    },
+    camera: {
+      fpvFov: 122,
+      fpvUptiltDeg: 30,
+      fpvOffset: { x: 0, y: 0.034, z: -0.056 },
+      buzzAmpPos: 0.0025,
+      buzzAmpRot: 0.0072,
+      chaseDistance: 1.5,
+      chaseHeight: 0.52,
+    },
+    audio: {
+      baseHz: 132,
+      spanHz: 455,
+      harmMult: 2.02,
+      subMult: 0.5,
+      filterBaseHz: 480,
+      filterSpanHz: 680,
+      filterQ: 1.35,
+      waveA: 'sawtooth',
+      waveB: 'square',
+      gainScale: 1.02,
+    },
+    visual: {
+      accent: 0xf59e42,
+      scale: 1.3,
+    },
+  },
+
+  fiveinch: {
+    id: 'fiveinch',
+    name: '5-Inch Freestyle',
+    shortName: '5-INCH',
+    summary: 'High thrust-to-weight (hover ~30%), aggressive acro, 35 deg uptilt.',
+    mass: 0.62,
+    radius: 0.155,
+    hoverThrottle: 0.3,
+    // 0.30 -> 1.00 g, 1.00 -> 7.66 g
+    thrustLinear: 1.48,
+    thrustQuadratic: 6.18,
+    linearDrag: 0.23,
+    quadraticDrag: 0.088,
+    rateResponseTau: 0.018,
+    angularDamping: 3.3,
+    tumbleAngularDamping: 1.6,
+    propwashStrength: 0.78,
+    crashFloorSpeed: 4.2,
+    tumbleSpeedThreshold: 2.6,
+    rates: {
+      pitchRollCenter: 320,
+      pitchRollMax: 920,
+      pitchRollExpo: 0.38,
+      yawCenter: 240,
+      yawMax: 640,
+      yawExpo: 0.3,
+    },
+    angle: {
+      maxTiltDeg: 58,
+      expo: 0.18,
+      levelKp: 10.2,
+      maxCorrectionDegPerSec: 600,
+    },
+    camera: {
+      fpvFov: 125,
+      fpvUptiltDeg: 35,
+      fpvOffset: { x: 0, y: 0.048, z: -0.078 },
+      buzzAmpPos: 0.0029,
+      buzzAmpRot: 0.008,
+      chaseDistance: 1.85,
+      chaseHeight: 0.62,
+    },
+    audio: {
+      baseHz: 88,
+      spanHz: 340,
+      harmMult: 1.98,
+      subMult: 0.5,
+      filterBaseHz: 320,
+      filterSpanHz: 520,
+      filterQ: 1.15,
+      waveA: 'sawtooth',
+      waveB: 'sawtooth',
+      gainScale: 1.12,
+    },
+    visual: {
+      accent: 0xff4d7a,
+      scale: 1.72,
+    },
+  },
 };
 
-// 7-gate continuous indoor loop; normals point in the required travel direction.
-export const GATES = [
-  { id: 1, pos: [-4.0, 1.15, 0.4],  normal: [0.0, 0.0, -1.0] },
-  { id: 2, pos: [-3.4, 1.35, -2.4], normal: [0.707, 0.0, -0.707] },
-  { id: 3, pos: [-0.6, 1.85, -2.5], normal: [1.0, 0.0, 0.0] },
-  { id: 4, pos: [3.2, 1.55, -2.1],  normal: [0.6, 0.0, 0.8] },
-  { id: 5, pos: [3.8, 1.80, 0.8],   normal: [0.0, 0.0, 1.0] },
-  { id: 6, pos: [2.0, 1.15, 2.75],  normal: [-0.85, 0.0, 0.52] },
-  { id: 7, pos: [-1.2, 1.15, 1.55], normal: [-0.92, 0.0, 0.39] },
-];
+export const DRONE_CLASS_ORDER = ['whoop', 'toothpick', 'fiveinch'];
+
+export function getDroneClass(id) {
+  return DRONE_CLASSES[id] || DRONE_CLASSES.whoop;
+}
+
+// Default settings match v1 proven values (Whoop class, Angle mode, 120 FOV, 25 tilt, 0.06 deadzone).
+export const DEFAULT_SETTINGS = {
+  mapId: 'neon-bando',
+  droneId: 'whoop',
+  spawnMode: 'race', // 'race' | 'free'
+  ghostEnabled: true,
+  pitchRollCenter: DRONE_CLASSES.whoop.rates.pitchRollCenter,
+  pitchRollMax: DRONE_CLASSES.whoop.rates.pitchRollMax,
+  yawMax: DRONE_CLASSES.whoop.rates.yawMax,
+  expo: DRONE_CLASSES.whoop.rates.pitchRollExpo,
+  cameraFov: DRONE_CLASSES.whoop.camera.fpvFov,
+  cameraTilt: DRONE_CLASSES.whoop.camera.fpvUptiltDeg,
+  deadzone: INPUT.deadzone,
+  invertYaw: false,
+  invertPitch: false,
+  audioVolume: 0.6,
+  audioMuted: false,
+  showSchool: true,
+};
