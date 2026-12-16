@@ -4,8 +4,8 @@
 A playable FPV drone flight simulator that teaches real FPV stick skills on a tinywhoop-class micro quad, running locally in a browser on this MacBook, fully controlled by an already-paired DualSense Edge (PS5) controller, playable tonight.
 
 ## 2. Paths
-- Repo (working dir): /Users/brassfieldventuresllc/Code/whoop-sim
-- This brief: /Users/brassfieldventuresllc/Code/whoop-sim/BRIEF.md
+- Repo (working dir): ~/Code/whoop-sim
+- This brief: BRIEF.md at the repo root
 - Outputs: index.html, src/*.js (or flat JS files), vendored three.module.js under vendor/, play.sh, README.md. All inside this repo. No files outside this repo.
 
 ## 3. Constraints
