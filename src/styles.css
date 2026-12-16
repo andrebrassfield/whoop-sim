@@ -1,15 +1,20 @@
-/* Quiet dark telemetry HUD + Settings + Flight School styling for Whoop Sim v2. */
+/* Dark aviation-telemetry HUD, FPV FX, Replay, Photo Mode, and Tabbed Settings styling for Whoop Sim v3. */
 
 :root {
-  --bg: #0c0f14;
-  --panel: rgba(15, 19, 27, 0.76);
-  --border: rgba(164, 184, 212, 0.18);
-  --text: #e2e9f3;
-  --muted: #8a99b0;
+  --bg: #0a0d13;
+  --panel: rgba(13, 18, 27, 0.78);
+  --panel-solid: #111722;
+  --border: rgba(164, 184, 212, 0.2);
+  --text: #e6edf7;
+  --muted: #8b9bb3;
   --cyan: #2ee6c5;
   --amber: #f59e42;
+  --magenta: #ff5ec4;
   --green: #4ade80;
   --danger: #f06565;
+  --gold: #facc15;
+  --silver: #cbd5e1;
+  --bronze: #d98245;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -37,6 +42,44 @@ body {
   height: 100vh;
 }
 
+/* Analog FPV crash glitch & distance static canvas */
+#fpv-static-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  image-rendering: pixelated;
+  opacity: 0;
+  z-index: 4;
+}
+
+/* Gate pass subtle edge vignette split flash */
+#split-flash-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+  z-index: 5;
+}
+
+#split-flash-overlay.faster {
+  box-shadow: inset 0 0 85px rgba(74, 222, 128, 0.42);
+  opacity: 1;
+}
+
+#split-flash-overlay.slower {
+  box-shadow: inset 0 0 85px rgba(240, 101, 101, 0.36);
+  opacity: 1;
+}
+
+#split-flash-overlay.neutral,
+#split-flash-overlay.lap {
+  box-shadow: inset 0 0 95px rgba(46, 230, 197, 0.44);
+  opacity: 1;
+}
+
 /* HUD layer */
 #hud {
   position: fixed;
@@ -46,6 +89,11 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  z-index: 8;
+}
+
+#hud[hidden] {
+  display: none;
 }
 
 .hud-row {
@@ -83,12 +131,12 @@ body {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   padding: 5px 9px;
   border-radius: 6px;
   background: var(--panel);
   border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
   font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--text);
@@ -98,15 +146,16 @@ body {
   pointer-events: auto;
   cursor: pointer;
   font-family: var(--mono);
-  transition: border-color 120ms ease, color 120ms ease;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
 }
 
 .chip-btn:hover {
-  border-color: rgba(226, 233, 243, 0.5);
+  border-color: rgba(230, 237, 247, 0.55);
+  background: rgba(24, 33, 48, 0.88);
 }
 
 .chip-accent {
-  border-color: rgba(46, 230, 197, 0.36);
+  border-color: rgba(46, 230, 197, 0.42);
   color: var(--cyan);
 }
 
@@ -116,12 +165,12 @@ body {
 
 #hud-mode[data-mode='angle'] {
   color: var(--cyan);
-  border-color: rgba(46, 230, 197, 0.42);
+  border-color: rgba(46, 230, 197, 0.45);
 }
 
 #hud-mode[data-mode='acro'] {
   color: var(--amber);
-  border-color: rgba(245, 158, 66, 0.45);
+  border-color: rgba(245, 158, 66, 0.48);
 }
 
 .dot {
@@ -133,15 +182,15 @@ body {
 
 .dot.connected {
   background: var(--cyan);
-  box-shadow: 0 0 8px rgba(46, 230, 197, 0.7);
+  box-shadow: 0 0 8px rgba(46, 230, 197, 0.72);
 }
 
-/* Compact Flight School card */
+/* Compact 8-milestone Flight School card */
 .school-card {
-  width: 242px;
+  width: 256px;
   padding: 8px 10px;
   border-radius: 6px;
-  background: rgba(13, 17, 25, 0.68);
+  background: rgba(12, 16, 24, 0.72);
   border: 1px solid var(--border);
   backdrop-filter: blur(6px);
 }
@@ -162,7 +211,9 @@ body {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  max-height: 176px;
+  overflow-y: auto;
 }
 
 .school-item {
@@ -203,18 +254,52 @@ body {
 /* Telemetry timing panel */
 .timing-panel {
   display: flex;
+  align-items: center;
   gap: 14px;
   padding: 6px 12px;
   border-radius: 6px;
   background: var(--panel);
   border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
 }
 
 .timing-subrow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
+}
+
+.medal-badge {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  border: 1px solid var(--border);
+}
+
+.medal-badge[hidden] {
+  display: none;
+}
+
+.medal-badge.gold {
+  color: var(--gold);
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.medal-badge.silver {
+  color: var(--silver);
+  border-color: rgba(203, 213, 225, 0.5);
+  background: rgba(203, 213, 225, 0.12);
+}
+
+.medal-badge.bronze {
+  color: var(--bronze);
+  border-color: rgba(217, 130, 69, 0.55);
+  background: rgba(217, 130, 69, 0.14);
 }
 
 .mini-chip {
@@ -225,12 +310,28 @@ body {
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-chip[hidden] {
+  display: none;
 }
 
 .mini-chip[data-state='live'],
 .mini-chip[data-state='ready'] {
   color: var(--cyan);
-  border-color: rgba(46, 230, 197, 0.34);
+  border-color: rgba(46, 230, 197, 0.36);
+}
+
+.mini-chip[data-state='friend'] {
+  color: var(--magenta);
+  border-color: rgba(255, 94, 196, 0.42);
+}
+
+.mini-chip.warn {
+  color: var(--danger);
+  border-color: rgba(240, 101, 101, 0.55);
+  background: rgba(240, 101, 101, 0.14);
 }
 
 .split-delta {
@@ -239,7 +340,7 @@ body {
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  background: rgba(15, 20, 28, 0.85);
+  background: rgba(15, 20, 28, 0.88);
   border: 1px solid var(--border);
 }
 
@@ -249,12 +350,12 @@ body {
 
 .split-delta.faster {
   color: var(--green);
-  border-color: rgba(74, 222, 128, 0.45);
+  border-color: rgba(74, 222, 128, 0.48);
 }
 
 .split-delta.slower {
   color: var(--danger);
-  border-color: rgba(240, 101, 101, 0.45);
+  border-color: rgba(240, 101, 101, 0.48);
 }
 
 .metric {
@@ -286,6 +387,11 @@ body {
   transform: translate(-50%, -50%);
   pointer-events: none;
   opacity: 0.42;
+  z-index: 6;
+}
+
+#fpv-reticle[hidden] {
+  display: none;
 }
 
 #fpv-reticle::before,
@@ -317,17 +423,17 @@ body {
   left: 50%;
   top: 66px;
   transform: translateX(-50%);
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: 6px;
-  background: rgba(15, 22, 32, 0.88);
-  border: 1px solid rgba(46, 230, 197, 0.38);
+  background: rgba(13, 20, 30, 0.9);
+  border: 1px solid rgba(46, 230, 197, 0.42);
   color: var(--cyan);
   font-size: 12px;
   letter-spacing: 0.04em;
   opacity: 0;
   transition: opacity 150ms ease;
   pointer-events: none;
-  z-index: 10;
+  z-index: 12;
 }
 
 #hud-banner.visible {
@@ -336,7 +442,7 @@ body {
 
 #hud-banner.warn {
   color: var(--danger);
-  border-color: rgba(240, 101, 101, 0.45);
+  border-color: rgba(240, 101, 101, 0.5);
 }
 
 /* Bottom left: throttle bar + speed */
@@ -348,7 +454,7 @@ body {
   border-radius: 6px;
   background: var(--panel);
   border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
 }
 
 .throttle-track {
@@ -366,7 +472,7 @@ body {
   right: 0;
   bottom: 55%;
   height: 1px;
-  background: rgba(226, 233, 243, 0.65);
+  background: rgba(226, 233, 243, 0.68);
   z-index: 2;
 }
 
@@ -383,7 +489,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 66px;
+  min-width: 68px;
 }
 
 /* Bottom center: live stick visualizer */
@@ -437,7 +543,6 @@ body {
   background: var(--cyan);
 }
 
-/* Bottom right: quiet controls legend */
 .hint-chip {
   font-size: 11px;
   color: var(--muted);
@@ -447,13 +552,66 @@ body {
   border: 1px solid var(--border);
 }
 
-/* Pause & Settings overlays */
+/* Replay & Photo Mode bars */
+#replay-overlay,
+#photo-overlay {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 20;
+}
+
+#replay-overlay[hidden],
+#photo-overlay[hidden],
+#photo-toolbar[hidden] {
+  display: none;
+}
+
+.replay-bar,
+.photo-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(12, 16, 25, 0.88);
+  border: 1px solid rgba(46, 230, 197, 0.35);
+  backdrop-filter: blur(10px);
+}
+
+.replay-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--amber);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(245, 158, 66, 0.14);
+  border: 1px solid rgba(245, 158, 66, 0.4);
+}
+
+.replay-scrub {
+  width: min(340px, 34vw);
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.replay-time,
+.photo-hint {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Pause & Settings overlays (translucent so Menu Idle Orbit shines through!) */
 #pause-overlay,
 #settings-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(9, 12, 17, 0.74);
-  backdrop-filter: blur(5px);
+  background: rgba(7, 10, 16, 0.56);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -466,14 +624,20 @@ body {
 }
 
 .pause-card {
-  width: min(460px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 32px));
   padding: 20px 22px;
   border-radius: 8px;
-  background: #131822;
-  border: 1px solid var(--border);
+  background: rgba(17, 23, 34, 0.92);
+  border: 1px solid rgba(164, 184, 212, 0.25);
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.pause-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .pause-title {
@@ -498,16 +662,17 @@ body {
 
 .pause-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
 }
 
 .pause-actions button {
-  flex: 1;
-  padding: 8px 12px;
+  flex: 1 1 82px;
+  padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #1c2432;
+  background: #1b2434;
   color: var(--text);
   font-family: var(--mono);
   font-size: 12px;
@@ -516,16 +681,17 @@ body {
 
 .pause-actions button:hover {
   border-color: var(--cyan);
+  color: var(--cyan);
 }
 
-/* Settings dialog */
+/* Tabbed Settings dialog */
 .settings-card {
-  width: min(620px, calc(100vw - 28px));
-  max-height: min(86vh, 690px);
+  width: min(740px, calc(100vw - 28px));
+  max-height: min(88vh, 740px);
   padding: 16px 18px;
   border-radius: 8px;
-  background: #111621;
-  border: 1px solid rgba(164, 184, 212, 0.25);
+  background: rgba(15, 20, 31, 0.94);
+  border: 1px solid rgba(164, 184, 212, 0.28);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -547,12 +713,46 @@ body {
   text-align: center;
 }
 
+.settings-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.settings-tab {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.settings-tab.active {
+  background: rgba(46, 230, 197, 0.14);
+  border-color: rgba(46, 230, 197, 0.52);
+  color: var(--cyan);
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+  flex: 1;
+}
+
 .settings-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  overflow-y: auto;
-  padding-right: 4px;
 }
 
 .setting-row {
@@ -562,12 +762,12 @@ body {
   padding: 7px 10px;
   border-radius: 5px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.025);
   cursor: pointer;
 }
 
 .setting-row.selected {
-  background: rgba(46, 230, 197, 0.11);
+  background: rgba(46, 230, 197, 0.12);
   border-color: rgba(46, 230, 197, 0.45);
 }
 
@@ -600,7 +800,7 @@ body {
 }
 
 .setting-val {
-  min-width: 146px;
+  min-width: 164px;
   text-align: center;
   font-size: 12px;
   color: var(--text);
@@ -612,14 +812,186 @@ body {
 }
 
 .setting-action-btn {
-  padding: 4px 14px;
+  padding: 5px 12px;
   border-radius: 4px;
-  border: 1px solid rgba(46, 230, 197, 0.4);
-  background: #1a2532;
+  border: 1px solid rgba(46, 230, 197, 0.42);
+  background: #182534;
   color: var(--cyan);
   font-family: var(--mono);
   font-size: 11px;
   cursor: pointer;
+}
+
+.setting-action-btn:hover {
+  background: rgba(46, 230, 197, 0.2);
+}
+
+.setting-action-btn.warn {
+  border-color: rgba(245, 158, 66, 0.5);
+  color: var(--amber);
+}
+
+/* Custom panels inside Controller & Race/Ghost tabs */
+.settings-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.subpanel {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(9, 13, 21, 0.72);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subpanel-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subpanel-note {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.subpanel-warn {
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: rgba(245, 158, 66, 0.14);
+  border: 1px solid rgba(245, 158, 66, 0.45);
+  color: var(--amber);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.text-input {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: #0a0e16;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  user-select: text;
+}
+
+.text-input:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+
+/* Live raw axis/button controller debug panel */
+.debug-axes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.axis-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.axis-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.axis-bar {
+  position: relative;
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.axis-bar-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.axis-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--cyan);
+}
+
+.debug-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.btn-pill {
+  min-width: 24px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(164, 184, 212, 0.16);
+  color: var(--muted);
+}
+
+.btn-pill.pressed {
+  background: rgba(46, 230, 197, 0.24);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+/* Leaderboard & medals table */
+.medal-strip {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+
+.lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-table th,
+.lb-table td {
+  text-align: left;
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(164, 184, 212, 0.12);
+}
+
+.lb-table th {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .settings-desc {

@@ -1,6 +1,7 @@
-// Minimal dark telemetry HUD updater: keeps all v1 elements intact and adds
-// map/drone pills, split delta readout, lap counter, ghost badge, dynamic hover mark,
-// and compact persistent Flight School checklist.
+// Dark aviation telemetry HUD controller for Whoop Sim v3:
+// Preserves all v1/v2 HUD elements, adds cosmetic LiPo battery sag, distance link
+// quality, lightweight 2D canvas FPV analog static burst/distance snow, medal badge,
+// gate-pass split flash, Replay scrub-bar updates, and Photo Mode HUD hiding.
 
 import { getDroneClass } from './config.js';
 import { getMapDef } from './maps.js';
@@ -8,6 +9,14 @@ import { formatLapTime, formatSplitDelta } from './race.js';
 
 export class HudController {
   constructor() {
+    this.elHud = document.getElementById('hud');
+    this.elStaticCanvas = document.getElementById('fpv-static-canvas');
+    this.staticCtx = this.elStaticCanvas ? this.elStaticCanvas.getContext('2d') : null;
+    this.staticImg = this.staticCtx
+      ? this.staticCtx.createImageData(this.elStaticCanvas.width, this.elStaticCanvas.height)
+      : null;
+    this.elSplitFlash = document.getElementById('split-flash-overlay');
+
     this.elConnection = document.getElementById('hud-connection');
     this.elConnectionDot = document.getElementById('hud-connection-dot');
     this.elMode = document.getElementById('hud-mode');
@@ -21,6 +30,9 @@ export class HudController {
     this.elLapNum = document.getElementById('hud-lap-num');
     this.elLapCurrent = document.getElementById('hud-lap-current');
     this.elLapBest = document.getElementById('hud-lap-best');
+    this.elMedal = document.getElementById('hud-medal');
+    this.elBattery = document.getElementById('hud-battery');
+    this.elLink = document.getElementById('hud-link');
     this.elSplitDelta = document.getElementById('hud-split-delta');
     this.elGhostChip = document.getElementById('hud-ghost-status');
 
@@ -30,12 +42,29 @@ export class HudController {
     this.elHoverMark = document.getElementById('hud-hover-mark');
     this.elBanner = document.getElementById('hud-banner');
     this.elPause = document.getElementById('pause-overlay');
+    this.elPauseMapBadge = document.getElementById('pause-map-badge');
     this.elCrosshair = document.getElementById('fpv-reticle');
     this.elStickL = document.getElementById('stick-dot-left');
     this.elStickR = document.getElementById('stick-dot-right');
 
     this.elSchoolCard = document.getElementById('school-card');
     this.elSchoolList = document.getElementById('school-list');
+
+    this.elReplayOverlay = document.getElementById('replay-overlay');
+    this.elReplayPlay = document.getElementById('btn-replay-play');
+    this.elReplayScrub = document.getElementById('replay-scrub');
+    this.elReplayTime = document.getElementById('replay-time');
+    this.elReplaySpeed = document.getElementById('btn-replay-speed');
+    this.elReplayCam = document.getElementById('btn-replay-cam');
+
+    this.elPhotoOverlay = document.getElementById('photo-overlay');
+    this.elPhotoToolbar = document.getElementById('photo-toolbar');
+
+    this.staticBurst = 0;
+    this.splitFlashTimer = 0;
+    this.splitFlashKind = '';
+    this._noiseSeed = 4242;
+    this._noiseFrameToggle = 0;
 
     this._lastConnText = '';
     this._lastMode = '';
@@ -45,13 +74,146 @@ export class HudController {
     this._lastGate = '';
     this._lastLapNum = '';
     this._lastBest = '';
+    this._lastMedal = '';
     this._lastSchoolSig = '';
     this._lastAudioSig = '';
     this._lastGhostSig = '';
   }
 
-  update({ inputState, physics, race, ghost, school, settings, cameraMode, paused, settingsOpen, audioMuted }) {
-    // Connection chip (v1 preserved)
+  triggerStaticBurst(amount = 0.85) {
+    this.staticBurst = Math.min(1, Math.max(this.staticBurst, amount));
+  }
+
+  triggerSplitFlash(kind = 'neutral') {
+    this.splitFlashKind = kind;
+    this.splitFlashTimer = 0.28;
+    if (this.elSplitFlash) {
+      this.elSplitFlash.className = kind;
+    }
+  }
+
+  _drawStaticOverlay(dt, intensity) {
+    if (!this.elStaticCanvas || !this.staticCtx || !this.staticImg) return;
+    if (intensity <= 0.015) {
+      if (this.elStaticCanvas.style.opacity !== '0') {
+        this.elStaticCanvas.style.opacity = '0';
+      }
+      return;
+    }
+
+    this.elStaticCanvas.style.opacity = Math.min(0.88, intensity).toFixed(2);
+    this._noiseFrameToggle = (this._noiseFrameToggle + 1) % 2;
+    if (this._noiseFrameToggle !== 0) return;
+
+    const data = this.staticImg.data;
+    let s = (this._noiseSeed + Math.floor(dt * 100000)) | 1;
+    const len = data.length;
+    const w = this.elStaticCanvas.width;
+    const h = this.elStaticCanvas.height;
+    const bandY = Math.floor(((s * 13) >>> 0) % h);
+    const bandH = intensity > 0.35 ? 4 : 2;
+
+    for (let y = 0; y < h; y += 1) {
+      const inTear = y >= bandY && y < bandY + bandH;
+      const rowOff = y * w * 4;
+      for (let x = 0; x < w; x += 1) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        const v = inTear ? 225 : (s >>> 24);
+        const o = rowOff + x * 4;
+        data[o] = v;
+        data[o + 1] = v;
+        data[o + 2] = v;
+        data[o + 3] = inTear ? 220 : v > 155 ? 165 : 55;
+      }
+    }
+    this._noiseSeed = s;
+    this.staticCtx.putImageData(this.staticImg, 0, 0);
+  }
+
+  update({
+    dt = 0.016,
+    inputState,
+    physics,
+    race,
+    ghost,
+    school,
+    replay,
+    settings,
+    cameraMode,
+    paused,
+    settingsOpen,
+    photoMode,
+    photoHudHidden,
+    audioMuted,
+  }) {
+    // Photo Mode hides main HUD cleanly
+    const hideMainHud = Boolean(photoMode || replay?.active);
+    if (this.elHud) this.elHud.hidden = hideMainHud;
+    if (this.elPhotoOverlay) this.elPhotoOverlay.hidden = !photoMode;
+    if (this.elPhotoToolbar) this.elPhotoToolbar.hidden = Boolean(photoHudHidden);
+    if (this.elReplayOverlay) this.elReplayOverlay.hidden = !replay?.active;
+
+    // Replay bar updates
+    if (replay?.active) {
+      if (this.elReplayPlay) {
+        this.elReplayPlay.textContent = replay.playing ? 'Pause' : 'Play';
+      }
+      if (this.elReplayScrub) {
+        this.elReplayScrub.max = replay.duration.toFixed(2);
+        this.elReplayScrub.value = replay.playTime.toFixed(2);
+      }
+      if (this.elReplayTime) {
+        this.elReplayTime.textContent = `${replay.playTime.toFixed(1)}s / ${replay.duration.toFixed(1)}s`;
+      }
+      if (this.elReplaySpeed) {
+        this.elReplaySpeed.textContent = `${replay.speed}x`;
+      }
+      if (this.elReplayCam) {
+        this.elReplayCam.textContent = replay.cameraMode.toUpperCase();
+      }
+      if (this.elCrosshair) this.elCrosshair.hidden = replay.cameraMode !== 'fpv';
+      this._drawStaticOverlay(dt, 0);
+      return;
+    }
+
+    if (photoMode) {
+      if (this.elCrosshair) this.elCrosshair.hidden = true;
+      if (this.elBanner) this.elBanner.classList.remove('visible', 'warn');
+      this._drawStaticOverlay(dt, 0);
+      return;
+    }
+
+    // Decay FPV static burst & split flash
+    this.staticBurst = Math.max(0, this.staticBurst - dt * 1.85);
+    if (this.splitFlashTimer > 0) {
+      this.splitFlashTimer = Math.max(0, this.splitFlashTimer - dt);
+      if (this.splitFlashTimer <= 0 && this.elSplitFlash) {
+        this.elSplitFlash.className = '';
+      }
+    }
+
+    // Distance static + crash static overlay (only in FPV or on crash burst)
+    let distStatic = 0;
+    let lqPct = 99;
+    if (settings.hudDistanceStatic) {
+      const dist = physics.distanceFromLaunch || 0;
+      const mapDef = getMapDef(settings.mapId);
+      const span = Math.max(
+        35,
+        Math.hypot(
+          mapDef.bounds.maxX - mapDef.bounds.minX,
+          mapDef.bounds.maxZ - mapDef.bounds.minZ
+        ) * 0.72
+      );
+      const ratio = Math.max(0, Math.min(1, (dist - span * 0.35) / (span * 0.65)));
+      distStatic = cameraMode === 'fpv' ? ratio * ratio * 0.32 : 0;
+      lqPct = Math.max(42, Math.round(99 - ratio * 46));
+    }
+    const burstLevel = settings.crashFxEnabled ? this.staticBurst : 0;
+    const totalStatic = paused || settingsOpen ? 0 : Math.min(0.88, Math.max(distStatic, burstLevel));
+    this._drawStaticOverlay(dt, totalStatic);
+
+    // Connection chip
     const connText = inputState.controllerName;
     if (connText !== this._lastConnText) {
       this._lastConnText = connText;
@@ -59,7 +221,7 @@ export class HudController {
       this.elConnectionDot.classList.toggle('connected', inputState.gamepadConnected);
     }
 
-    // Mode pill (v1 preserved)
+    // Mode pill
     const modeLabel = physics.mode === 'angle' ? 'ANGLE' : 'ACRO';
     if (modeLabel !== this._lastMode) {
       this._lastMode = modeLabel;
@@ -67,12 +229,14 @@ export class HudController {
       this.elMode.dataset.mode = physics.mode;
     }
 
-    // Camera pill (v1 preserved)
+    // Camera pill
     const camLabel = cameraMode.toUpperCase();
     if (camLabel !== this._lastCam) {
       this._lastCam = camLabel;
       this.elCamera.textContent = camLabel;
-      this.elCrosshair.hidden = cameraMode !== 'fpv';
+    }
+    if (this.elCrosshair) {
+      this.elCrosshair.hidden = cameraMode !== 'fpv' || paused || settingsOpen;
     }
 
     // Map & Drone pills
@@ -81,6 +245,7 @@ export class HudController {
     if (mapLabel !== this._lastMap && this.elMap) {
       this._lastMap = mapLabel;
       this.elMap.textContent = mapLabel;
+      if (this.elPauseMapBadge) this.elPauseMapBadge.textContent = mapDef.name.toUpperCase();
     }
 
     const cls = getDroneClass(settings.droneId);
@@ -92,7 +257,7 @@ export class HudController {
       }
     }
 
-    // Audio chip state
+    // Audio chip
     const audioSig = audioMuted ? 'OFF' : 'ON';
     if (audioSig !== this._lastAudioSig && this.elAudioBtn) {
       this._lastAudioSig = audioSig;
@@ -100,7 +265,7 @@ export class HudController {
       this.elAudioBtn.classList.toggle('muted', audioMuted);
     }
 
-    // Gate, Lap counter, Current, Best, Split Delta
+    // Gate, Lap, Current, Best, Medal
     const gateLabel = `${race.nextGateIndex + 1} / ${race.gates.length}`;
     if (gateLabel !== this._lastGate) {
       this._lastGate = gateLabel;
@@ -113,9 +278,7 @@ export class HudController {
       this.elLapNum.textContent = lapNumLabel;
     }
 
-    this.elLapCurrent.textContent = race.lapRunning
-      ? formatLapTime(race.currentLapMs)
-      : '00:00.00';
+    this.elLapCurrent.textContent = race.lapRunning ? formatLapTime(race.currentLapMs) : '00:00.00';
 
     const bestLabel = formatLapTime(race.bestLapMs);
     if (bestLabel !== this._lastBest) {
@@ -123,6 +286,40 @@ export class HudController {
       this.elLapBest.textContent = bestLabel;
     }
 
+    const medal = race.getBestMedal() || 'none';
+    if (medal !== this._lastMedal && this.elMedal) {
+      this._lastMedal = medal;
+      if (medal === 'none') {
+        this.elMedal.hidden = true;
+      } else {
+        this.elMedal.hidden = false;
+        this.elMedal.textContent = medal.toUpperCase();
+        this.elMedal.className = `medal-badge ${medal}`;
+      }
+    }
+
+    // Cosmetic Battery Sag & Link Quality
+    if (this.elBattery) {
+      this.elBattery.hidden = !settings.hudBatterySag;
+      if (settings.hudBatterySag) {
+        const cells = cls.battery.cells;
+        const vStr =
+          cells === 1
+            ? `${physics.batteryCellV.toFixed(2)}V 1S`
+            : `${physics.batteryTotalV.toFixed(1)}V (${physics.batteryCellV.toFixed(2)}V)`;
+        this.elBattery.textContent = physics.batteryLow ? `LOW ${vStr}` : vStr;
+        this.elBattery.classList.toggle('warn', physics.batteryLow);
+      }
+    }
+    if (this.elLink) {
+      this.elLink.hidden = !settings.hudDistanceStatic;
+      if (settings.hudDistanceStatic) {
+        this.elLink.textContent = `LQ ${lqPct}%`;
+        this.elLink.classList.toggle('warn', lqPct < 65);
+      }
+    }
+
+    // Split delta
     if (this.elSplitDelta) {
       if (race.splitFlashTimer > 0 && race.lastSplitDeltaMs !== null) {
         this.elSplitDelta.textContent = formatSplitDelta(race.lastSplitDeltaMs);
@@ -134,25 +331,43 @@ export class HudController {
       }
     }
 
+    // Ghost status chip (PB / Friend)
     if (this.elGhostChip) {
-      const ghostSig = !settings.ghostEnabled
-        ? 'OFF'
-        : (ghost.hasGhost() ? (ghost.activePose.visible ? 'LIVE' : 'READY') : 'NONE');
+      let ghostSig = 'OFF';
+      let ghostState = 'none';
+      if (settings.ghostMode !== 'off') {
+        const hasPB = ghost.hasPB();
+        const hasFr = ghost.hasFriend();
+        const live = ghost.activePose.visible || ghost.friendPose.visible;
+        if (hasPB && hasFr && settings.ghostMode === 'both') {
+          ghostSig = live ? 'PB+FR LIVE' : 'PB+FR READY';
+          ghostState = 'live';
+        } else if (hasFr && (settings.ghostMode === 'friend' || !hasPB)) {
+          ghostSig = live ? `FR:${ghost.friendRecord.tag}` : `FR READY`;
+          ghostState = 'friend';
+        } else if (hasPB) {
+          ghostSig = live ? 'PB LIVE' : 'PB READY';
+          ghostState = 'live';
+        } else {
+          ghostSig = 'NONE';
+          ghostState = 'none';
+        }
+      }
       if (ghostSig !== this._lastGhostSig) {
         this._lastGhostSig = ghostSig;
         this.elGhostChip.textContent = `GHOST ${ghostSig}`;
-        this.elGhostChip.dataset.state = ghostSig.toLowerCase();
+        this.elGhostChip.dataset.state = ghostState;
       }
     }
 
-    // Speed and throttle gauge (v1 preserved)
+    // Speed and throttle gauge
     const speedMs = physics.velocity.length();
     this.elSpeed.textContent = `${speedMs.toFixed(1)} m/s`;
     const thrPct = Math.round(physics.throttle * 100);
     this.elThrottleFill.style.height = `${thrPct}%`;
     this.elThrottleText.textContent = `${thrPct}%`;
 
-    // Live Mode 2 stick preview dots (v1 preserved)
+    // Live Mode 2 stick preview dots
     const lx = inputState.yaw * 14;
     const ly = -(inputState.throttle * 2 - 1) * 14;
     const rx = inputState.roll * 14;
@@ -160,7 +375,7 @@ export class HudController {
     this.elStickL.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px)`;
     this.elStickR.style.transform = `translate(${rx.toFixed(1)}px, ${ry.toFixed(1)}px)`;
 
-    // Flight School compact checklist
+    // Flight School 8-milestone checklist
     const items = school.getItems();
     const doneCount = school.getCompletedCount();
     const schoolSig = `${settings.showSchool}|${doneCount}|${items.map((i) => `${i.done}:${i.detail}`).join(',')}`;
@@ -186,9 +401,10 @@ export class HudController {
       }
     }
 
-    // Status banner (v1 crash auto-reset or gate/lap/school toast)
+    // Status banner
     if (physics.crashed) {
-      this.elBanner.textContent = `Crashed, resetting (${physics.autoResetTimer.toFixed(1)}s) or press R / Square`;
+      const target = race.lapRunning && race.lastPassedGateIndex >= 0 ? 'last gate' : 'pad';
+      this.elBanner.textContent = `Crashed, respawning at ${target} (${physics.autoResetTimer.toFixed(1)}s) or press R`;
       this.elBanner.classList.add('visible', 'warn');
     } else if (race.flashTimer > 0 && race.lastEventText) {
       this.elBanner.textContent = race.lastEventText;
@@ -198,7 +414,6 @@ export class HudController {
       this.elBanner.classList.remove('visible', 'warn');
     }
 
-    // Pause overlay (hidden when settings overlay is open so modals never stack awkwardly)
     this.elPause.hidden = !paused || settingsOpen;
   }
 }

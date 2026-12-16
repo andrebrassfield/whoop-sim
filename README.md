@@ -1,34 +1,68 @@
-# Whoop Sim v2
+# Whoop Sim v3
 
-Local browser FPV and tinywhoop simulator for macOS, tuned for a DualSense Edge (PS5) controller in Mode 2 with full keyboard mirror. Runs offline with vendored Three.js (r187), zero build step, and zero runtime network calls.
+Local, offline browser FPV and tinywhoop simulator for macOS (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
-## 60-Second Quickstart
+## Friend Quickstart (60 Seconds)
 
-1. Wake your paired DualSense controller by pressing the **PS button** (or connect over USB-C for instant fallback).
-2. Start the sim from this folder:
+1. Clone this repository to your Mac and enter the folder:
+   ```sh
+   git clone <repo-url> whoop-sim
+   cd whoop-sim
+   ```
+2. Connect your controller (DualSense via Bluetooth/USB-C, or DJI FPV Remote Controller via USB-C data cable; see the DJI section below) or fly with your keyboard.
+3. Launch the local server and open the sim:
    ```sh
    ./play.sh
    ```
-3. Your browser opens straight into **Neon Bando** in FPV with the **75mm Whoop** in **ANGLE** mode. Wiggle a stick or press a button to activate the Gamepad API (top-left chip switches from `Keyboard` to your controller name with a cyan dot).
-4. Push the left stick slightly past center (hover tick at 55% for Whoop) to lift off and fly through Gate 1 (glowing cyan).
+4. Your browser opens straight into **Neon Bando** in FPV with the **75mm Whoop** in **ANGLE** mode. Wiggle a stick or press a button to activate the controller (the top-left chip switches from `Keyboard` to your controller name with a cyan dot).
+5. Push the left stick up past the hover tick (55% for Whoop) and fly through glowing cyan Gate 1.
 
-## What Is New in v2
+## What Is New in v3
 
-- **Four Maps (9 to 10 directed gates + free-flight spawn each)**:
-  - **Neon Bando**: Freestyle warehouse with graffiti-color gates, ramps, containers, and a central spine to carve.
-  - **Gym Whoop Nationals**: Hardwood basketball court, bleachers, safety netting, and tight whoop gaps.
-  - **Moonlit Rooftops**: Night rooftop circuit with HVAC chillers, radio antennae towers, water tower gap, city skyline, and wind gusts.
-  - **Abandoned Factory**: Conveyor tunnel, elevated catwalks, overhead pipes, dusty light shafts, and indoor-outdoor flow.
-- **Three Drone Classes**:
-  - **75mm Whoop**: Hover near 55%, gentle v1 rates, 25 deg camera uptilt.
-  - **3-Inch Toothpick**: Hover near 42%, snappier rates, 30 deg uptilt.
-  - **5-Inch Freestyle**: Hover near 30%, aggressive acro rates, 35 deg uptilt.
-- **Ghost Lap Racing and Splits**: Records your best lap path per map and drone class, replays a translucent ghost drone during timed laps, and displays live checkpoint split deltas (green faster, red slower).
-- **Flight School**: Compact persistent 4-milestone checklist (Hover 10s, 5 gates in Angle, First full lap, First lap in Acro). Toggle visibility with `G` or the top HUD pill.
-- **Procedural Audio**: Per-class motor hum tied to throttle and turn rate plus airspeed/wind noise. Default ON (auto-arms on first key, click, or gamepad input); toggle mute with `M`.
-- **In-Game Settings Panel**: Press `O`, `Tab`, or **D-pad Up** (or click `SETTINGS`) to change map, drone class, spawn mode, ghost toggle, rates, expo, FOV, tilt, deadzone, yaw/pitch invert, and audio volume. Navigate with D-pad/Arrows, Cross/Enter, and Circle/Esc. All choices persist in `localStorage`.
+- **Six Procedural Maps (18 to 20 Directed Gates + Free-Flight Spawn Each)**:
+  - **Neon Bando** (expanded 2.4x, 18 gates): Freestyle warehouse with mezzanine dive chute, container canyon, central carve spine, spinning wall exhaust fans, swaying neon signs, and a patrolling rafter light-drone.
+  - **Gym Whoop Nationals** (expanded 2.3x, 18 gates): Expanded maple hardwood arena with press-box balcony, suspended dive-through jumbotron cube, rotating LED banner ring, corkscrew tower, and safety netting.
+  - **Moonlit Rooftops** (expanded 2.1x, 18 gates): Twin-tower rooftop circuit linked by a fly-under skybridge, water tower gap, overhanging crane boom, rotating radar dish, wind gusts, sweeping wind streaks, and distant skyline traffic.
+  - **Abandoned Factory** (expanded 2.25x, 18 gates): Expanded indoor-outdoor foundry with molten furnace bay, conveyor tunnel, dual-tier catwalks, clerestory god rays, sliding overhead bridge crane trolley, and outdoor dual-silo gantry yard.
+  - **Flooded Quarry** (new, 20 gates): Misty twilight canyon with shimmering emerald water, terraced limestone cliffs, carved rock arch cave tunnel, crusher tower dive line, suspension bridge, sweeping quarry crane jib, and drifting mist banks.
+  - **Neon Downtown** (new, 20 gates): Rain-soaked cyberpunk night street run with wet asphalt reflections, moving elevated monorail train, ambient hover-traffic, glowing neon alley shortcuts, pedestrian skybridges, swaying signs, and falling rain streaks.
+- **Racing, Medals, Leaderboards, and Friend Ghosts**:
+  - **Top-5 Local Leaderboard** and **Bronze / Silver / Gold Medals** per map and drone class, scaled fairly for 75mm Whoop, 3-Inch Toothpick, and 5-Inch Freestyle.
+  - **Friend Ghost Share Codes**: Export your best lap as a compact offline text code (`WS3G1:...`) under **Settings -> Race & Ghosts**, paste a friend's code from another Mac, and race your Personal Best (cyan) and your Friend Ghost (magenta) side by side.
+- **8-Milestone Flight School**: Keeps all 4 v2 milestones (Hover 10s, 5 gates in Angle, First full lap, First lap in Acro) and adds First Power Loop, First Split-S, 15s fast Acro line, and Earn a Bronze+ medal.
+- **Universal Controller Support & DJI Friend Pass**: Interactive **Bind Sticks Wizard** persisting per-device profiles in `localStorage`, built-in **DJI FPV RC 2** Mode 2 non-centering throttle preset, live **Controller Debug Panel** (raw axes and buttons), and a local Chrome/Edge **WebHID fallback** (`0x2ca3`).
+- **Game Feel & Polish**:
+  - **Crash FX**: Damped camera shake, analog FPV static burst, motor stutter + impact thud, and automatic respawn at the **last passed gate** during an active lap.
+  - **Gate Pass FX**: Expanding neon ring pulse, bandpass noise whoosh, and subtle green/red split flash.
+  - **60-Second Flight Replay Viewer (`V`)**: Zero-allocation 30 Hz ring buffer with scrub bar, speed toggle (`0.25x` to `2x`), and FPV/Chase/Orbit camera switching.
+  - **Photo Mode (`F`)**: Freeze-frame free-fly camera (`WASD/QE`, drag look, scroll FOV, `H` hide UI, Save PNG).
+  - **Cosmetic Battery Sag & Distance Static**: Toggleable 1S/4S/6S LiPo voltage sag and distance analog snow + link quality (`LQ %`) on the HUD.
+  - **Per-Map Procedural Ambience** and **Menu Idle Cinematic Orbit** behind Pause and Settings.
 
-## DualSense Controller Map (Mode 2, v1 Unchanged)
+## DJI FPV Remote Controller Setup (macOS)
+
+### Wireless Reality (Read First)
+**Wireless is not available for DJI FPV Remote Controllers on a computer.** The DJI FPV Remote Controller 1, 2, and 3 use DJI's proprietary OcuSync/O3/O4 radio link exclusively for DJI goggles and aircraft. They do not expose Bluetooth HID or a wireless simulator dongle to macOS or browsers. **A wired USB-C data cable is the only supported connection route.**
+
+### Supported Models
+- **DJI FPV Remote Controller 2** (`VID 0x2ca3`, `PID 0x1020`): Primary supported model; ships with a built-in **DJI FPV RC 2 (Mode 2)** non-centering throttle preset.
+- **DJI FPV Remote Controller 1 & 3** (`VID 0x2ca3`): Supported through the **Bind Sticks Wizard** and the Chrome/Edge **WebHID fallback** (which reads raw USB HID input reports even when firmware uses non-standard descriptors).
+
+### Connection Steps & Gotchas on macOS
+1. **Use a USB-C data cable**: Charge-only USB-C cords will only charge the remote and will never appear as a joystick.
+2. **Close DJI Assistant 2**: Quit DJI Assistant 2 completely (including from the menu bar) before flying, or it can lock the USB HID interface.
+3. **Power-on-after-plug-in gotcha**: Connect the USB-C data cable between your Mac and the controller, then **power on the controller** (short press, then press and hold the power button until the battery LEDs chime on). Plugging in while off without powering on leaves the remote in charge-only mode.
+4. **Throttle spring note**: Out of the box, RC2/RC3 throttle sticks can be spring-centered for Normal/Sport mode. For true manual Acro flying, loosen the rear throttle centering screw (`F1`/`F2`) with the included hex key, or toggle **Throttle: Centering / Non-Centering** in Settings.
+
+### Calibrating in Whoop Sim v3
+1. Open **Settings** (`O`, `Tab`, or click `SETTINGS`) and open the **Controller** tab.
+2. Check **Live Controller Debug** at the bottom of the tab and move both sticks:
+   - **Firefox / Safari / working Gamepad API**: You will see axes moving smoothly between `-1.000` and `+1.000`.
+   - **Chrome / Edge stuck-axes quirk (Chromium Issue #40237333)**: If your DJI RC2 shows up via the Gamepad API with axes pinned at `-1.000` or `+1.000`, or does not list at all, click **Connect DJI (WebHID 0x2ca3)** and pick the DJI device in the browser prompt. WebHID runs strictly locally over USB and bypasses Chrome's Gamepad descriptor bug.
+3. Click **Bind Sticks Wizard**, capture your stick resting baseline, then push **Throttle UP**, **Yaw RIGHT**, **Pitch FORWARD**, and **Roll RIGHT** when prompted.
+4. Verify the Mode 2 readout (`THR / YAW / PIT / ROL`), toggle **Non-Centering Throttle** if desired, and click **Save Profile**. Your calibration is saved automatically in `localStorage` for that controller ID.
+
+## DualSense Edge Controller Map (Mode 2, Default Unchanged)
 
 | Control | Function |
 | --- | --- |
@@ -41,14 +75,14 @@ Local browser FPV and tinywhoop simulator for macOS, tuned for a DualSense Edge 
 | L1 (Btn 4) or Cross (Btn 0) | Restart course (reset timer and Gate 1) |
 | Touchpad Click (Btn 17) or Share/Create (Btn 8) | Cycle camera: FPV, Chase, Orbit |
 | Options (Btn 9) | Pause / Resume |
-| D-pad Up (Btn 12) | Open Settings (D-pad navigates inside Settings) |
+| D-pad Up (Btn 12) | Open Settings (`L1`/`R1` switches Settings tabs, D-pad navigates) |
 
-## Keyboard Fallback Map (v1 Unchanged + v2 Shortcuts)
+## Keyboard Fallback & v3 Shortcuts
 
 | Key | Function |
 | --- | --- |
-| `W` / `S` | Throttle up / down |
-| `A` / `D` | Yaw left / right |
+| `W` / `S` | Throttle up / down (Photo Mode: forward / back) |
+| `A` / `D` | Yaw left / right (Photo Mode: strafe left / right) |
 | `ArrowUp` / `ArrowDown` | Pitch forward / back |
 | `ArrowLeft` / `ArrowRight` | Roll left / right |
 | `1` | Toggle Angle / Acro mode |
@@ -56,6 +90,8 @@ Local browser FPV and tinywhoop simulator for macOS, tuned for a DualSense Edge 
 | `T` or `Backspace` | Restart course |
 | `C` | Cycle camera (FPV, Chase, Orbit) |
 | `P` or `Esc` | Pause / Resume |
-| `O` or `Tab` | Open / Close Settings |
+| `O` or `Tab` | Open / Close Settings (`Q` / `E` switches tabs) |
 | `G` | Toggle Flight School checklist |
 | `M` | Mute / Unmute audio |
+| `V` | Open / Close 60-second Flight Replay viewer |
+| `F` | Enter / Exit Free-Camera Photo Mode (`Q`/`E` down/up, `H` hide toolbar) |

@@ -1,6 +1,8 @@
-// Main entry point for Whoop Sim v2: bootstraps Three.js renderer, dynamic maps,
-// multi-class flight physics, ghost racing, flight school, audio, controller/keyboard
-// settings panel, and fixed-timestep 120 Hz loop.
+// Main entry point for Whoop Sim v3:
+// Wires Three.js renderer, 6 dynamic maps with weather & movers, instanced gates,
+// 120 Hz multi-class physics with dynamic colliders & battery sag, Bind Sticks +
+// WebHID controller pipeline, Top-5 leaderboards + medals, dual PB + Friend ghosts,
+// 8-milestone Flight School, 60s Replay viewer, Photo Mode, crash/gate FX, and audio.
 
 import * as THREE from 'three';
 import { DRONE_CLASS_ORDER, PHYSICS } from './config.js';
@@ -12,6 +14,7 @@ import { WorldManager } from './world.js';
 import { RaceManager } from './race.js';
 import { GhostManager } from './ghost.js';
 import { FlightSchool } from './school.js';
+import { ReplayManager } from './replay.js';
 import { CameraRig } from './camera.js';
 import { AudioEngine } from './audio.js';
 import { HudController } from './hud.js';
@@ -30,7 +33,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const settings = new SettingsManager(MAP_ORDER);
@@ -38,6 +41,7 @@ const audio = new AudioEngine();
 const world = new WorldManager(scene);
 const ghost = new GhostManager();
 const school = new FlightSchool();
+const replay = new ReplayManager();
 const cameraRig = new CameraRig(renderer.domElement);
 const hud = new HudController();
 
@@ -54,20 +58,36 @@ const initialSpawn =
 
 const physics = new DronePhysics({
   colliders: initialBuilt.colliders,
+  dynamicColliders: initialBuilt.dynamicColliders,
   bounds: initialMap.bounds,
   spawn: initialSpawn,
   droneId: settings.get('droneId'),
   wind: initialMap.wind,
 });
 
-const race = new RaceManager(initialBuilt.gates, initialMap.id, settings.get('droneId'));
+const race = new RaceManager(initialBuilt.gates, initialMap.id, settings.get('droneId'), {
+  onHighlight: (activeIdx, pulsePhase) => world.updateGateHighlights(activeIdx, pulsePhase),
+  onPulse: (pulsePhase) => world.pulseActiveGate(pulsePhase),
+});
 
 let paused = false;
+let photoMode = false;
+let photoHudHidden = false;
 let accumulator = 0;
 let lastTime = performance.now();
 
 function getActiveSpawn(mapDef) {
   return settings.get('spawnMode') === 'free' ? mapDef.freeSpawn : mapDef.launchPad;
+}
+
+function exitSpecialModes() {
+  if (replay.active) replay.exit();
+  if (photoMode) {
+    photoMode = false;
+    photoHudHidden = false;
+    cameraRig.exitPhotoMode();
+    input.setPhotoModeActive(false);
+  }
 }
 
 function applyAllSettings(changedKeys = null) {
@@ -79,47 +99,58 @@ function applyAllSettings(changedKeys = null) {
   input.applySettings(vals);
   physics.applySettings(vals);
   cameraRig.applySettings(vals);
+  const activeMap = getMapDef(vals.mapId);
   audio.configure({
     droneId: vals.droneId,
     volume: vals.audioVolume,
+    ambienceVolume: vals.ambienceVolume,
     muted: vals.audioMuted,
+    ambienceType: activeMap.ambience,
   });
-  ghost.setEnabled(vals.ghostEnabled);
+  ghost.setMode(vals.ghostMode || (vals.ghostEnabled ? 'both' : 'off'));
 
   if (droneChanged) {
     world.setDroneClass(vals.droneId);
   }
 
   if (mapChanged) {
-    const mapDef = getMapDef(vals.mapId);
-    const built = world.loadMap(mapDef);
-    cameraRig.setMap(mapDef);
+    exitSpecialModes();
+    const built = world.loadMap(activeMap);
+    cameraRig.setMap(activeMap);
     physics.setWorld({
       colliders: built.colliders,
-      bounds: mapDef.bounds,
-      spawn: getActiveSpawn(mapDef),
-      wind: mapDef.wind,
+      dynamicColliders: built.dynamicColliders,
+      bounds: activeMap.bounds,
+      spawn: getActiveSpawn(activeMap),
+      wind: activeMap.wind,
     });
-    race.setContext({ gates: built.gates, mapId: mapDef.id, droneId: vals.droneId });
-    ghost.setContext(mapDef.id, vals.droneId);
+    race.setContext({ gates: built.gates, mapId: activeMap.id, droneId: vals.droneId });
+    ghost.setContext(activeMap.id, vals.droneId);
+    replay.clear();
     input.resetKeyboardThrottle();
-    race.notifyBanner(`${mapDef.name} loaded`, 1.8);
+    race.notifyBanner(`${activeMap.name} loaded`, 1.8);
   } else if (droneChanged || spawnChanged) {
-    const mapDef = getMapDef(vals.mapId);
-    physics.setSpawn(getActiveSpawn(mapDef));
-    race.setContext({ mapId: mapDef.id, droneId: vals.droneId });
-    ghost.setContext(mapDef.id, vals.droneId);
+    exitSpecialModes();
+    physics.setSpawn(getActiveSpawn(activeMap));
+    race.setContext({ mapId: activeMap.id, droneId: vals.droneId });
+    ghost.setContext(activeMap.id, vals.droneId);
+    replay.clear();
     input.resetKeyboardThrottle();
   }
 }
 
 const settingsUI = new SettingsUI({
   settings,
+  input,
+  race,
+  ghost,
+  audio,
   onClose: () => {
     input.setMenuActive(paused);
   },
   onResetSchool: () => {
     school.resetProgress();
+    race.notifyBanner('Flight School reset', 1.6);
   },
 });
 
@@ -127,7 +158,7 @@ settings.subscribe((_, changedKeys) => {
   applyAllSettings(changedKeys);
 });
 
-// Initialize subsystems to persisted settings without firing redundant reload
+// Initialize subsystems to persisted settings without redundant map rebuild
 cameraRig.setMap(initialMap);
 world.setDroneClass(settings.get('droneId'));
 input.applySettings(settings.values);
@@ -136,10 +167,13 @@ cameraRig.applySettings(settings.values);
 audio.configure({
   droneId: settings.get('droneId'),
   volume: settings.get('audioVolume'),
+  ambienceVolume: settings.get('ambienceVolume'),
   muted: settings.get('audioMuted'),
+  ambienceType: initialMap.ambience,
 });
-ghost.setEnabled(settings.get('ghostEnabled'));
+ghost.setMode(settings.get('ghostMode'));
 ghost.setContext(initialMap.id, settings.get('droneId'));
+world.updateGateHighlights(race.nextGateIndex, 0);
 
 function handleResetPad() {
   physics.resetToPad();
@@ -153,23 +187,78 @@ function handleRestartCourse() {
   ghost.stopRecording();
 }
 
-function syncDroneVisuals(dt) {
+function toggleReplayMode() {
+  if (replay.active) {
+    replay.exit();
+    race.notifyBanner('Exited Replay', 1.1);
+    return;
+  }
+  if (!replay.hasRecording()) {
+    race.notifyBanner('Fly a few seconds first to record a replay', 1.8);
+    return;
+  }
+  paused = false;
+  if (settingsUI.open) settingsUI.close();
+  if (photoMode) {
+    photoMode = false;
+    cameraRig.exitPhotoMode();
+    input.setPhotoModeActive(false);
+  }
+  input.setMenuActive(false);
+  replay.enter();
+}
+
+function togglePhotoMode() {
+  if (photoMode) {
+    photoMode = false;
+    photoHudHidden = false;
+    cameraRig.exitPhotoMode();
+    input.setPhotoModeActive(false);
+    race.notifyBanner('Exited Photo Mode', 1.1);
+    return;
+  }
+  paused = false;
+  if (settingsUI.open) settingsUI.close();
+  if (replay.active) replay.exit();
+  photoMode = true;
+  photoHudHidden = false;
+  input.setMenuActive(false);
+  input.setPhotoModeActive(true);
+  cameraRig.enterPhotoMode(physics.position);
+}
+
+function capturePhotoPng() {
+  renderer.render(scene, cameraRig.camera);
+  try {
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `whoop-sim-${settings.get('mapId')}-${Date.now()}.png`;
+    a.click();
+  } catch {
+    // Ignore in restricted environments
+  }
+}
+
+function syncDroneVisuals(dt, poseSource) {
   if (world.drone) {
-    world.drone.group.position.copy(physics.position);
-    world.drone.group.quaternion.copy(physics.quaternion);
+    world.drone.group.position.copy(poseSource.position);
+    world.drone.group.quaternion.copy(poseSource.quaternion);
     world.drone.tailLedMat.color.setHex(physics.mode === 'angle' ? 0x2ee6c5 : 0xf59e42);
 
-    const spinSpeed = 16 + physics.throttle * 105;
+    const spinSpeed = 16 + (poseSource.throttle || 0) * 105;
     for (let i = 0; i < world.drone.props.length; i += 1) {
       const dir = i === 0 || i === 3 ? 1 : -1;
       world.drone.props[i].rotation.y += dir * spinSpeed * dt;
     }
   }
 
-  if (world.ghost && world.ghost.group.visible) {
-    for (let i = 0; i < world.ghost.props.length; i += 1) {
-      const dir = i === 0 || i === 3 ? 1 : -1;
-      world.ghost.props[i].rotation.y += dir * 65 * dt;
+  for (const gObj of [world.ghost, world.friendGhost]) {
+    if (gObj && gObj.group.visible) {
+      for (let i = 0; i < gObj.props.length; i += 1) {
+        const dir = i === 0 || i === 3 ? 1 : -1;
+        gObj.props[i].rotation.y += dir * 68 * dt;
+      }
     }
   }
 }
@@ -182,65 +271,135 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 
-// Clickable HUD chips & Pause modal buttons
+// Clickable HUD chips & overlays
 document.getElementById('hud-mode')?.addEventListener('click', () => {
+  audio.playUiClick();
   physics.toggleMode();
 });
 document.getElementById('hud-camera')?.addEventListener('click', () => {
+  audio.playUiClick();
   cameraRig.cycleMode(physics.position);
 });
 document.getElementById('hud-map')?.addEventListener('click', () => {
+  audio.playUiClick();
   const idx = MAP_ORDER.indexOf(settings.get('mapId'));
   const next = MAP_ORDER[(idx + 1) % MAP_ORDER.length];
   settings.set('mapId', next);
   settingsUI.render();
 });
 document.getElementById('hud-drone')?.addEventListener('click', () => {
+  audio.playUiClick();
   const idx = DRONE_CLASS_ORDER.indexOf(settings.get('droneId'));
   const next = DRONE_CLASS_ORDER[(idx + 1) % DRONE_CLASS_ORDER.length];
   settings.selectDroneClass(next);
   settingsUI.render();
 });
 document.getElementById('hud-school-btn')?.addEventListener('click', () => {
+  audio.playUiClick();
   settings.set('showSchool', !settings.get('showSchool'));
 });
 document.getElementById('hud-audio-btn')?.addEventListener('click', () => {
   const enabled = audio.toggleMute();
   settings.set('audioMuted', !enabled);
 });
+document.getElementById('hud-replay-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  toggleReplayMode();
+});
+document.getElementById('hud-photo-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  togglePhotoMode();
+});
 document.getElementById('hud-settings-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
   paused = false;
   const isOpen = settingsUI.toggle();
   input.setMenuActive(isOpen);
 });
 
+// Pause modal buttons
 document.getElementById('btn-resume')?.addEventListener('click', () => {
+  audio.playUiClick(true);
   paused = false;
   input.setMenuActive(false);
 });
 document.getElementById('btn-restart')?.addEventListener('click', () => {
+  audio.playUiClick(true);
   paused = false;
   input.setMenuActive(false);
   handleRestartCourse();
 });
 document.getElementById('btn-open-settings')?.addEventListener('click', () => {
+  audio.playUiClick(true);
   paused = false;
   settingsUI.show();
   input.setMenuActive(true);
 });
+document.getElementById('btn-pause-replay')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  toggleReplayMode();
+});
+document.getElementById('btn-pause-photo')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  togglePhotoMode();
+});
 
-// Expose lightweight inspection handle for automated headless verification
+// Replay bar controls
+document.getElementById('btn-replay-play')?.addEventListener('click', () => {
+  audio.playUiClick();
+  replay.togglePlay();
+});
+document.getElementById('btn-replay-back')?.addEventListener('click', () => {
+  audio.playUiClick();
+  replay.stepBy(-1.0);
+});
+document.getElementById('replay-scrub')?.addEventListener('input', (e) => {
+  replay.playing = false;
+  replay.seek(parseFloat(e.target.value) || 0);
+});
+document.getElementById('btn-replay-speed')?.addEventListener('click', () => {
+  audio.playUiClick();
+  replay.cycleSpeed();
+});
+document.getElementById('btn-replay-cam')?.addEventListener('click', () => {
+  audio.playUiClick();
+  replay.cycleCamera();
+});
+document.getElementById('btn-replay-exit')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  toggleReplayMode();
+});
+
+// Photo Mode buttons
+document.getElementById('btn-photo-snap')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  capturePhotoPng();
+});
+document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  togglePhotoMode();
+});
+
+// Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
+  version: 'v3',
+  maps: MAP_ORDER,
   mapId: settings.get('mapId'),
   droneId: settings.get('droneId'),
   mode: physics.mode,
   cameraMode: cameraRig.mode,
   gatesCount: race.gates.length,
+  moversCount: world.movers.length,
   drawCalls: renderer.info.render.calls,
   triangles: renderer.info.render.triangles,
   geometries: renderer.info.memory.geometries,
   textures: renderer.info.memory.textures,
   schoolDone: school.getCompletedCount(),
+  schoolTotal: school.getItems().length,
+  replayFrames: replay.count,
+  photoMode,
+  batteryV: physics.batteryTotalV,
+  webhidSupported: input.webhid.supported,
   setMap: (id) => {
     settings.set('mapId', id);
     settingsUI.render();
@@ -255,11 +414,17 @@ window.__WHOOP_SIM_STATE = () => ({
     cameraRig.cycleMode(physics.position);
     renderer.render(scene, cameraRig.camera);
   },
-  openSettings: (open) => {
-    if (open) settingsUI.show();
-    else settingsUI.close();
+  openSettings: (open, tabIdx = 0) => {
+    if (open) {
+      settingsUI.show();
+      settingsUI.setTab(tabIdx);
+    } else {
+      settingsUI.close();
+    }
     input.setMenuActive(settingsUI.open);
   },
+  togglePhoto: () => togglePhotoMode(),
+  toggleReplay: () => toggleReplayMode(),
 });
 
 function animate(now) {
@@ -277,80 +442,125 @@ function animate(now) {
     settings.set('audioMuted', !enabled);
   }
 
-  if (actions.toggleSettings) {
+  if (actions.togglePhoto) {
+    togglePhotoMode();
+  }
+  if (photoMode && actions.togglePhotoHud) {
+    photoHudHidden = !photoHudHidden;
+  }
+
+  if (actions.toggleReplay && !photoMode) {
+    toggleReplayMode();
+  }
+
+  if (!photoMode && !replay.active) {
+    if (actions.toggleSettings) {
+      if (settingsUI.open) {
+        settingsUI.close();
+        paused = false;
+        input.setMenuActive(false);
+      } else {
+        paused = false;
+        settingsUI.show();
+        input.setMenuActive(true);
+      }
+    }
+
+    if (actions.toggleSchool) {
+      settings.set('showSchool', !settings.get('showSchool'));
+    }
+
+    if (actions.togglePause) {
+      if (settingsUI.open) {
+        settingsUI.close();
+        paused = false;
+        input.setMenuActive(false);
+      } else {
+        paused = !paused;
+        input.setMenuActive(paused);
+      }
+    }
+  }
+
+  if (photoMode) {
+    cameraRig.updatePhotoMode(frameDt, input.keys, world.drone?.group);
+    audio.update({ throttle: 0, speed: 0, angSpeed: 0, windIntensity: 0, paused: true, crashed: false, dt: frameDt });
+  } else if (replay.active) {
+    const frame = replay.update(frameDt);
+    world.updateAtmosphere(replay.playing ? frameDt * replay.speed : 0);
+    syncDroneVisuals(replay.playing ? frameDt * replay.speed : 0, frame);
+    cameraRig.update(frameDt, frame, world.drone?.group, replay.cameraMode);
+    audio.update({
+      throttle: replay.playing ? frame.throttle : 0,
+      speed: replay.playing ? frame.speed : 0,
+      angSpeed: 0,
+      windIntensity: 0,
+      paused: !replay.playing,
+      crashed: false,
+      dt: frameDt,
+    });
+  } else if (settingsUI.open || paused) {
     if (settingsUI.open) {
-      settingsUI.close();
-      paused = false;
-      input.setMenuActive(false);
-    } else {
-      paused = false;
-      settingsUI.show();
-      input.setMenuActive(true);
-    }
-  }
-
-  if (actions.toggleSchool) {
-    settings.set('showSchool', !settings.get('showSchool'));
-  }
-
-  if (actions.togglePause) {
-    if (settingsUI.open) {
-      settingsUI.close();
-      paused = false;
-      input.setMenuActive(false);
-    } else {
-      paused = !paused;
-      input.setMenuActive(paused);
-    }
-  }
-
-  if (settingsUI.open) {
-    settingsUI.handleNav(nav);
-  } else if (paused) {
-    if (nav.back || nav.confirm) {
+      settingsUI.handleNav(nav);
+      settingsUI.updateLivePanels(frameDt);
+    } else if (nav.back || nav.confirm) {
       paused = false;
       input.setMenuActive(false);
     }
+
+    // Cinematic Menu Idle Orbit behind Pause and Settings!
+    world.updateAtmosphere(frameDt * 0.65);
+    cameraRig.updateMenuOrbit(frameDt, world.drone?.group);
+    audio.update({ throttle: 0, speed: 0, angSpeed: 0, windIntensity: 0, paused: true, crashed: false, dt: frameDt });
   } else {
-    if (actions.toggleMode) {
-      physics.toggleMode();
-    }
-    if (actions.toggleCamera) {
-      cameraRig.cycleMode(physics.position);
-    }
-    if (actions.resetPad) {
-      handleResetPad();
-    }
-    if (actions.restartCourse) {
-      handleRestartCourse();
-    }
-  }
+    if (actions.toggleMode) physics.toggleMode();
+    if (actions.toggleCamera) cameraRig.cycleMode(physics.position);
+    if (actions.resetPad) handleResetPad();
+    if (actions.restartCourse) handleRestartCourse();
 
-  const simPaused = paused || settingsUI.open;
-
-  if (!simPaused) {
     accumulator += frameDt;
     const stepDt = PHYSICS.fixedDt;
     let maxSubsteps = 8;
 
     while (accumulator >= stepDt && maxSubsteps > 0) {
-      const result = physics.step(stepDt, control);
+      const result = physics.step(stepDt, control, (fallback, bounds) =>
+        race.getRespawnPose(fallback, bounds)
+      );
+
+      if (result.impactStrength > 0.25 && settings.get('crashFxEnabled')) {
+        cameraRig.addTrauma(result.crashedNow ? 0.95 : result.impactStrength * 0.55);
+        hud.triggerStaticBurst(result.crashedNow ? 0.92 : result.impactStrength * 0.42);
+        audio.playCrashFx(result.impactStrength, result.crashedNow);
+      }
+
       if (result.didAutoReset) {
         input.resetKeyboardThrottle();
+        if (result.respawnedAtGate && result.respawnGateId) {
+          race.notifyBanner(`Respawned at Gate ${result.respawnGateId}`, 1.2);
+        }
       } else {
         const raceEvent = race.update(stepDt, physics.prevPosition, physics.position, physics.mode);
         if (raceEvent) {
           if (raceEvent.type === 'lap_start') {
             ghost.startLap(physics.position, physics.quaternion);
+            world.triggerGatePulse(raceEvent.gate, 0x2ee6c5);
+            hud.triggerSplitFlash('neutral');
             audio.playGateChime(null);
           } else if (raceEvent.type === 'gate') {
             const faster =
               raceEvent.deltaMs !== null && raceEvent.deltaMs !== undefined
                 ? raceEvent.deltaMs <= 0
                 : null;
+            world.triggerGatePulse(
+              raceEvent.gate,
+              faster === true ? 0x4ade80 : faster === false ? 0xf06565 : 0x2ee6c5
+            );
+            hud.triggerSplitFlash(faster === true ? 'faster' : faster === false ? 'slower' : 'neutral');
             audio.playGateChime(faster);
           } else if (raceEvent.type === 'lap') {
             ghost.finishLap(raceEvent.lapMs, physics.position, physics.quaternion, raceEvent.isNewBest);
+            world.triggerGatePulse(raceEvent.gate, raceEvent.isNewBest ? 0xfacc15 : 0x2ee6c5);
+            hud.triggerSplitFlash('lap');
             audio.playLapChime(raceEvent.isNewBest);
           }
 
@@ -376,37 +586,43 @@ function animate(now) {
       maxSubsteps -= 1;
     }
 
-    ghost.updatePlayback(race.lapRunning, race.currentLapMs, world.ghost?.group, frameDt);
+    replay.record(frameDt, physics);
+    ghost.updatePlayback(race.lapRunning, race.currentLapMs, world.ghost?.group, world.friendGhost?.group);
     world.updateAtmosphere(frameDt);
-    syncDroneVisuals(frameDt);
+    syncDroneVisuals(frameDt, physics);
+
+    audio.update({
+      throttle: physics.throttle,
+      speed: physics.velocity.length(),
+      angSpeed: physics.angularVelocity.length(),
+      windIntensity: physics.currentWindStrength,
+      paused: false,
+      crashed: physics.crashed,
+      dt: frameDt,
+    });
+
+    cameraRig.update(frameDt, physics, world.drone?.group);
   }
 
-  audio.update({
-    throttle: physics.throttle,
-    speed: physics.velocity.length(),
-    angSpeed: physics.angularVelocity.length(),
-    windIntensity: physics.currentWindStrength,
-    paused: simPaused,
-    crashed: physics.crashed,
-  });
-
-  cameraRig.update(frameDt, physics, world.drone?.group);
-
   hud.update({
+    dt: frameDt,
     inputState: control,
     physics,
     race,
     ghost,
     school,
+    replay,
     settings: settings.values,
     cameraMode: cameraRig.mode,
     paused,
     settingsOpen: settingsUI.open,
+    photoMode,
+    photoHudHidden,
     audioMuted: audio.muted,
   });
 
   renderer.render(scene, cameraRig.camera);
 }
 
-syncDroneVisuals(0);
+syncDroneVisuals(0, physics);
 requestAnimationFrame(animate);

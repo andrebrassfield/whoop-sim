@@ -1,170 +1,301 @@
-// Controller + Keyboard + Mouse navigable in-game Settings panel.
-// D-pad / Arrows move selection and step values; Cross / Enter toggles/activates;
-// Circle / Esc / O closes back to flight.
+// Tabbed Controller + Keyboard + Mouse navigable Settings panel for Whoop Sim v3.
+// Tabs: Flight, Controller (Bind Sticks Wizard + DJI WebHID + Live Raw Debug),
+//       Race & Ghosts (Friend Ghost Share Codes + Medals + Top-5 Leaderboard),
+//       FX & Audio.
 
 import { DRONE_CLASS_ORDER, DRONE_CLASSES } from './config.js';
 import { MAP_ORDER, MAPS } from './maps.js';
+import { formatLapTime, getMedalTargets } from './race.js';
+
+const TABS = [
+  { id: 'flight', label: 'Flight' },
+  { id: 'controller', label: 'Controller' },
+  { id: 'race', label: 'Race & Ghosts' },
+  { id: 'fx', label: 'FX & Audio' },
+];
 
 export class SettingsUI {
-  constructor({ settings, onClose, onResetSchool }) {
+  constructor({ settings, input, race, ghost, audio, onClose, onResetSchool }) {
     this.settings = settings;
+    this.input = input;
+    this.race = race;
+    this.ghost = ghost;
+    this.audio = audio;
     this.onClose = onClose;
     this.onResetSchool = onResetSchool;
 
     this.overlay = document.getElementById('settings-overlay');
+    this.tabsEl = document.getElementById('settings-tabs');
     this.listEl = document.getElementById('settings-list');
+    this.customEl = document.getElementById('settings-custom');
     this.descEl = document.getElementById('settings-desc');
+
     this.open = false;
+    this.activeTab = 0;
     this.selectedIndex = 0;
-
-    this.rows = [
-      {
-        key: 'mapId',
-        label: 'Map',
-        type: 'choice',
-        options: MAP_ORDER.map((id) => ({ value: id, label: MAPS[id].name })),
-        desc: (v) => MAPS[v]?.subtitle || '',
-      },
-      {
-        key: 'droneId',
-        label: 'Drone Class',
-        type: 'drone',
-        options: DRONE_CLASS_ORDER.map((id) => ({ value: id, label: DRONE_CLASSES[id].name })),
-        desc: (v) => DRONE_CLASSES[v]?.summary || '',
-      },
-      {
-        key: 'spawnMode',
-        label: 'Spawn',
-        type: 'choice',
-        options: [
-          { value: 'race', label: 'Race Course' },
-          { value: 'free', label: 'Free Flight' },
-        ],
-        desc: () => 'Race starts facing Gate 1. Free Flight uses the map freestyle pad.',
-      },
-      {
-        key: 'ghostEnabled',
-        label: 'Ghost Lap',
-        type: 'bool',
-        desc: () => 'Race a translucent replay of your best lap on this map and drone.',
-      },
-      {
-        key: 'pitchRollMax',
-        label: 'Pitch/Roll Max',
-        type: 'number',
-        min: 240,
-        max: 1200,
-        step: 20,
-        format: (v) => `${v} deg/s`,
-        desc: () => 'Betaflight Actual max rotation speed on pitch and roll sticks.',
-      },
-      {
-        key: 'pitchRollCenter',
-        label: 'Center Rate',
-        type: 'number',
-        min: 80,
-        max: 480,
-        step: 10,
-        format: (v) => `${v} deg/s`,
-        desc: () => 'Stick sensitivity near center deflection (v1 Whoop default: 220).',
-      },
-      {
-        key: 'yawMax',
-        label: 'Yaw Max',
-        type: 'number',
-        min: 180,
-        max: 900,
-        step: 20,
-        format: (v) => `${v} deg/s`,
-        desc: () => 'Maximum yaw rotation speed at full stick deflection.',
-      },
-      {
-        key: 'expo',
-        label: 'Stick Expo',
-        type: 'number',
-        min: 0,
-        max: 0.75,
-        step: 0.05,
-        format: (v) => v.toFixed(2),
-        desc: () => 'Softens center stick response while keeping full-stick max rates.',
-      },
-      {
-        key: 'cameraFov',
-        label: 'Camera FOV',
-        type: 'number',
-        min: 85,
-        max: 140,
-        step: 2,
-        format: (v) => `${v} deg`,
-        desc: () => 'FPV lens field of view (v1 default: 120 deg).',
-      },
-      {
-        key: 'cameraTilt',
-        label: 'Camera Tilt',
-        type: 'number',
-        min: 0,
-        max: 55,
-        step: 1,
-        format: (v) => `${v} deg`,
-        desc: () => 'FPV camera uptilt angle. Higher tilt suits faster cruising.',
-      },
-      {
-        key: 'deadzone',
-        label: 'Deadzone',
-        type: 'number',
-        min: 0,
-        max: 0.25,
-        step: 0.01,
-        format: (v) => v.toFixed(2),
-        desc: () => 'Controller center stick deadzone (v1 default: 0.06).',
-      },
-      {
-        key: 'invertYaw',
-        label: 'Invert Yaw',
-        type: 'bool',
-        desc: () => 'Flip left-stick horizontal yaw direction.',
-      },
-      {
-        key: 'invertPitch',
-        label: 'Invert Pitch',
-        type: 'bool',
-        desc: () => 'Flip right-stick vertical pitch direction.',
-      },
-      {
-        key: 'audioVolume',
-        label: 'Audio Volume',
-        type: 'number',
-        min: 0,
-        max: 1,
-        step: 0.05,
-        format: (v) => `${Math.round(v * 100)}%`,
-        desc: () => 'Master level for prop hum, wind noise, and gate chimes (M mutes).',
-      },
-      {
-        key: '__reset',
-        label: 'Reset v1 Defaults',
-        type: 'action',
-        actionLabel: 'Restore',
-        desc: () => 'Restore Whoop v1 rates, FOV, tilt, deadzone, and audio defaults.',
-      },
-      {
-        key: '__close',
-        label: 'Back to Flight',
-        type: 'action',
-        actionLabel: 'Resume',
-        desc: () => 'Close settings and return to the sim (Circle / Esc / O).',
-      },
-    ];
-
     this.rowEls = [];
-    this._buildDom();
+    this.ghostStatusMsg = '';
+    this.ghostPilotTag = 'PILOT';
+    this.webhidStatusMsg = '';
+    this._debugTick = 0;
+
+    this.tabRows = {
+      flight: [
+        {
+          key: 'mapId',
+          label: 'Map',
+          type: 'choice',
+          options: MAP_ORDER.map((id) => ({ value: id, label: MAPS[id].name })),
+          desc: (v) => MAPS[v]?.subtitle || '',
+        },
+        {
+          key: 'droneId',
+          label: 'Drone Class',
+          type: 'drone',
+          options: DRONE_CLASS_ORDER.map((id) => ({ value: id, label: DRONE_CLASSES[id].name })),
+          desc: (v) => DRONE_CLASSES[v]?.summary || '',
+        },
+        {
+          key: 'spawnMode',
+          label: 'Spawn',
+          type: 'choice',
+          options: [
+            { value: 'race', label: 'Race Course' },
+            { value: 'free', label: 'Free Flight' },
+          ],
+          desc: () => 'Race starts facing Gate 1. Free Flight uses the map freestyle pad.',
+        },
+        {
+          key: 'pitchRollMax',
+          label: 'Pitch/Roll Max',
+          type: 'number',
+          min: 240,
+          max: 1200,
+          step: 20,
+          format: (v) => `${v} deg/s`,
+          desc: () => 'Betaflight Actual max rotation speed on pitch and roll sticks.',
+        },
+        {
+          key: 'pitchRollCenter',
+          label: 'Center Rate',
+          type: 'number',
+          min: 80,
+          max: 480,
+          step: 10,
+          format: (v) => `${v} deg/s`,
+          desc: () => 'Stick sensitivity near center deflection (v1 Whoop default: 220).',
+        },
+        {
+          key: 'yawMax',
+          label: 'Yaw Max',
+          type: 'number',
+          min: 180,
+          max: 900,
+          step: 20,
+          format: (v) => `${v} deg/s`,
+          desc: () => 'Maximum yaw rotation speed at full stick deflection.',
+        },
+        {
+          key: 'expo',
+          label: 'Stick Expo',
+          type: 'number',
+          min: 0,
+          max: 0.75,
+          step: 0.05,
+          format: (v) => v.toFixed(2),
+          desc: () => 'Softens center stick response while keeping full-stick max rates.',
+        },
+        {
+          key: 'cameraFov',
+          label: 'Camera FOV',
+          type: 'number',
+          min: 85,
+          max: 140,
+          step: 2,
+          format: (v) => `${v} deg`,
+          desc: () => 'FPV lens field of view (v1 default: 120 deg).',
+        },
+        {
+          key: 'cameraTilt',
+          label: 'Camera Tilt',
+          type: 'number',
+          min: 0,
+          max: 55,
+          step: 1,
+          format: (v) => `${v} deg`,
+          desc: () => 'FPV camera uptilt angle. Higher tilt suits faster cruising.',
+        },
+        {
+          key: '__reset',
+          label: 'Reset Defaults',
+          type: 'action',
+          actionLabel: 'Restore',
+          desc: () => 'Restore Whoop v1/v3 defaults while keeping your current map.',
+        },
+      ],
+
+      controller: [
+        {
+          key: 'controllerPreset',
+          label: 'Controller Preset',
+          type: 'choice',
+          options: [
+            { value: 'auto', label: 'Auto Detect' },
+            { value: 'dualsense', label: 'DualSense Edge' },
+            { value: 'dji-rc2', label: 'DJI FPV RC 2 (Mode 2)' },
+            { value: 'generic-rc', label: 'Generic USB RC' },
+          ],
+          desc: () => 'Auto chooses DualSense for standard pads and DJI RC 2 (non-centering throttle) for DJI 0x2ca3.',
+        },
+        {
+          key: 'deadzone',
+          label: 'Stick Deadzone',
+          type: 'number',
+          min: 0,
+          max: 0.25,
+          step: 0.01,
+          format: (v) => v.toFixed(2),
+          desc: () => 'Center stick deadzone (v1 default: 0.06).',
+        },
+        {
+          key: 'invertYaw',
+          label: 'Invert Yaw',
+          type: 'bool',
+          desc: () => 'Flip left-stick horizontal yaw direction.',
+        },
+        {
+          key: 'invertPitch',
+          label: 'Invert Pitch',
+          type: 'bool',
+          desc: () => 'Flip right-stick vertical pitch direction.',
+        },
+      ],
+
+      race: [
+        {
+          key: 'ghostMode',
+          label: 'Ghost Replay',
+          type: 'choice',
+          options: [
+            { value: 'both', label: 'PB + Friend' },
+            { value: 'pb', label: 'Personal Best' },
+            { value: 'friend', label: 'Friend Only' },
+            { value: 'off', label: 'Off' },
+          ],
+          desc: () => 'Race your Personal Best (cyan), an imported Friend Ghost (magenta), or both at once.',
+        },
+      ],
+
+      fx: [
+        {
+          key: 'audioVolume',
+          label: 'Master Volume',
+          type: 'number',
+          min: 0,
+          max: 1,
+          step: 0.05,
+          format: (v) => `${Math.round(v * 100)}%`,
+          desc: () => 'Master level for prop hum, wind, crash thud, whoosh, and chimes.',
+        },
+        {
+          key: 'ambienceVolume',
+          label: 'Map Ambience',
+          type: 'number',
+          min: 0,
+          max: 1,
+          step: 0.05,
+          format: (v) => `${Math.round(v * 100)}%`,
+          desc: () => 'Per-map ambient bed: rain, warehouse hum, gym HVAC, rooftop wind, quarry water.',
+        },
+        {
+          key: 'audioMuted',
+          label: 'Mute All Audio',
+          type: 'bool',
+          desc: () => 'Mute or unmute all procedural audio (shortcut: M).',
+        },
+        {
+          key: 'hudBatterySag',
+          label: 'Battery Sag HUD',
+          type: 'bool',
+          desc: () => 'Cosmetic 1S/4S/6S LiPo voltage readout that sags on full-throttle punches.',
+        },
+        {
+          key: 'hudDistanceStatic',
+          label: 'Distance Static & LQ',
+          type: 'bool',
+          desc: () => 'Cosmetic FPV snow and link-quality readout when flying far from the pad.',
+        },
+        {
+          key: 'crashFxEnabled',
+          label: 'Crash Shake & Static',
+          type: 'bool',
+          desc: () => 'Screen shake, FPV static burst, and motor stutter on impacts and crashes.',
+        },
+        {
+          key: 'showSchool',
+          label: 'Flight School Card',
+          type: 'bool',
+          desc: () => 'Show the 8-milestone Flight School checklist on the HUD (shortcut: G).',
+        },
+        {
+          key: '__resetSchool',
+          label: 'Reset Flight School',
+          type: 'action',
+          actionLabel: 'Reset 8/8',
+          desc: () => 'Clear saved Flight School milestone completions.',
+        },
+      ],
+    };
+
+    this._buildTabs();
+    this._rebuildTabView();
 
     document.getElementById('btn-settings-close')?.addEventListener('click', () => {
+      this.audio?.playUiClick(true);
       this.close();
     });
   }
 
-  _buildDom() {
+  get rows() {
+    const id = TABS[this.activeTab]?.id || 'flight';
+    return this.tabRows[id] || [];
+  }
+
+  _buildTabs() {
+    if (!this.tabsEl) return;
+    this.tabsEl.innerHTML = '';
+    TABS.forEach((tab, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'settings-tab';
+      btn.textContent = tab.label;
+      btn.setAttribute('role', 'tab');
+      btn.addEventListener('click', () => {
+        this.audio?.playUiClick();
+        this.setTab(idx);
+      });
+      this.tabsEl.appendChild(btn);
+    });
+  }
+
+  setTab(idx) {
+    this.activeTab = (idx + TABS.length) % TABS.length;
+    this.selectedIndex = 0;
+    this._rebuildTabView();
+  }
+
+  _rebuildTabView() {
+    if (this.tabsEl) {
+      Array.from(this.tabsEl.children).forEach((btn, idx) => {
+        btn.classList.toggle('active', idx === this.activeTab);
+      });
+    }
+    this._buildRowsDom();
+    this._buildCustomPanel();
+    this.render();
+  }
+
+  _buildRowsDom() {
     if (!this.listEl) return;
     this.listEl.innerHTML = '';
     this.rowEls = [];
@@ -186,7 +317,8 @@ export class SettingsUI {
         btn.type = 'button';
         btn.className = 'setting-action-btn';
         btn.textContent = row.actionLabel;
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
           this.selectedIndex = index;
           this._activateRow(row);
         });
@@ -245,19 +377,458 @@ export class SettingsUI {
       this.listEl.appendChild(el);
       this.rowEls.push(el);
     });
+  }
 
-    this.render();
+  _buildCustomPanel() {
+    if (!this.customEl) return;
+    this.customEl.innerHTML = '';
+    const tabId = TABS[this.activeTab]?.id;
+    if (tabId === 'controller') {
+      this._renderControllerCustomPanel();
+    } else if (tabId === 'race') {
+      this._renderRaceCustomPanel();
+    }
+  }
+
+  _renderControllerCustomPanel() {
+    const snap = this.input.getDebugSnapshot();
+    const wiz = snap.wizard;
+
+    // 1. Bind Sticks Wizard & WebHID Fallback panel
+    const wizBox = document.createElement('div');
+    wizBox.className = 'subpanel';
+    wizBox.id = 'ctrl-wizard-panel';
+
+    const title = document.createElement('div');
+    title.className = 'subpanel-title';
+    title.innerHTML = `<span>Bind Sticks &amp; DJI WebHID</span><span>${snap.backend.toUpperCase()} | ${snap.profileSource}</span>`;
+    wizBox.appendChild(title);
+
+    if (snap.stuckAxisWarning) {
+      const warn = document.createElement('div');
+      warn.className = 'subpanel-warn';
+      warn.textContent =
+        'DJI controller detected on Chrome Gamepad API with pinned axes (Chromium Issue #40237333). Click "Connect DJI (WebHID)" below to read raw USB reports directly.';
+      wizBox.appendChild(warn);
+    }
+
+    if (wiz.active) {
+      const stepHdr = document.createElement('div');
+      stepHdr.className = 'setting-label';
+      stepHdr.textContent = `${wiz.step.title} (${wiz.deviceName})`;
+      const stepDesc = document.createElement('div');
+      stepDesc.className = 'subpanel-note';
+      stepDesc.textContent = wiz.step.prompt;
+      const stepStatus = document.createElement('div');
+      stepStatus.id = 'wiz-live-status';
+      stepStatus.className = 'subpanel-note';
+      stepStatus.style.color = 'var(--cyan)';
+      stepStatus.textContent = wiz.statusText;
+
+      const btns = document.createElement('div');
+      btns.className = 'btn-row';
+      if (wiz.step.id === 'center') {
+        const capBtn = document.createElement('button');
+        capBtn.type = 'button';
+        capBtn.className = 'setting-action-btn';
+        capBtn.textContent = 'Capture Baseline';
+        capBtn.addEventListener('click', () => {
+          this.audio?.playUiClick(true);
+          this.input.captureWizardBaseline();
+          this._buildCustomPanel();
+        });
+        btns.appendChild(capBtn);
+      } else if (wiz.step.id === 'confirm' && wiz.draft) {
+        const d = wiz.draft;
+        const summary = document.createElement('div');
+        summary.className = 'subpanel-note';
+        summary.textContent = `THR: Axis ${d.throttleAxis} (${d.throttleInvert ? 'INV' : 'NRM'}, ${d.throttleCentering ? 'Centering' : 'Non-Centering'}) | YAW: A${d.yawAxis} | PIT: A${d.pitchAxis} | ROL: A${d.rollAxis}`;
+        wizBox.appendChild(summary);
+
+        const togThr = document.createElement('button');
+        togThr.type = 'button';
+        togThr.className = 'setting-action-btn';
+        togThr.textContent = d.throttleCentering ? 'Switch to Non-Centering Throttle' : 'Switch to Centering Throttle';
+        togThr.addEventListener('click', () => {
+          this.input.toggleWizardThrottleCentering();
+          this._buildCustomPanel();
+        });
+        btns.appendChild(togThr);
+
+        for (const ch of ['throttle', 'yaw', 'pitch', 'roll']) {
+          const invBtn = document.createElement('button');
+          invBtn.type = 'button';
+          invBtn.className = 'setting-action-btn';
+          invBtn.textContent = `Flip ${ch.slice(0, 3).toUpperCase()}`;
+          invBtn.addEventListener('click', () => {
+            this.input.toggleWizardInvert(ch);
+            this._buildCustomPanel();
+          });
+          btns.appendChild(invBtn);
+        }
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'setting-action-btn';
+        saveBtn.textContent = 'Save Profile';
+        saveBtn.addEventListener('click', () => {
+          this.audio?.playUiClick(true);
+          this.input.finishBindWizard();
+          this._buildCustomPanel();
+        });
+        btns.appendChild(saveBtn);
+      }
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'setting-action-btn warn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => {
+        this.input.cancelBindWizard();
+        this._buildCustomPanel();
+      });
+      btns.appendChild(cancelBtn);
+
+      wizBox.append(stepHdr, stepDesc, stepStatus, btns);
+    } else {
+      const btnRow = document.createElement('div');
+      btnRow.className = 'btn-row';
+
+      const startWizBtn = document.createElement('button');
+      startWizBtn.type = 'button';
+      startWizBtn.className = 'setting-action-btn';
+      startWizBtn.textContent = 'Bind Sticks Wizard';
+      startWizBtn.addEventListener('click', () => {
+        this.audio?.playUiClick(true);
+        const res = this.input.startBindWizard();
+        this.webhidStatusMsg = res.ok ? '' : res.error;
+        this._buildCustomPanel();
+      });
+      btnRow.appendChild(startWizBtn);
+
+      if (snap.webhid.supported) {
+        const hidBtn = document.createElement('button');
+        hidBtn.type = 'button';
+        hidBtn.className = 'setting-action-btn';
+        hidBtn.textContent = snap.webhid.connected
+          ? 'Disconnect WebHID'
+          : 'Connect DJI (WebHID 0x2ca3)';
+        hidBtn.addEventListener('click', async () => {
+          this.audio?.playUiClick(true);
+          if (snap.webhid.connected) {
+            await this.input.webhid.disconnect();
+            this.webhidStatusMsg = 'Disconnected WebHID device.';
+          } else {
+            const res = await this.input.webhid.connectDJI(false);
+            this.webhidStatusMsg = res.ok
+              ? `Connected ${res.name}. Run Bind Sticks if axes need mapping.`
+              : res.error;
+          }
+          this._buildCustomPanel();
+        });
+        btnRow.appendChild(hidBtn);
+      }
+
+      if (snap.hasCustomProfile) {
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'setting-action-btn warn';
+        clearBtn.textContent = 'Clear Saved Profile';
+        clearBtn.addEventListener('click', () => {
+          this.audio?.playUiClick();
+          this.input.clearDeviceProfile();
+          this.webhidStatusMsg = 'Cleared custom stick profile for this controller.';
+          this._buildCustomPanel();
+        });
+        btnRow.appendChild(clearBtn);
+      }
+
+      if (snap.backend !== 'keyboard') {
+        const thrBtn = document.createElement('button');
+        thrBtn.type = 'button';
+        thrBtn.className = 'setting-action-btn';
+        thrBtn.textContent =
+          snap.profile.throttleCentering === false
+            ? 'Throttle: Non-Centering (RC)'
+            : 'Throttle: Centering (Pad)';
+        thrBtn.addEventListener('click', () => {
+          this.audio?.playUiClick();
+          this.input.updateCurrentProfileField(
+            'throttleCentering',
+            snap.profile.throttleCentering === false
+          );
+          this._buildCustomPanel();
+        });
+        btnRow.appendChild(thrBtn);
+      }
+
+      wizBox.appendChild(btnRow);
+
+      const note = document.createElement('div');
+      note.className = 'subpanel-note';
+      note.textContent =
+        this.webhidStatusMsg ||
+        (snap.webhid.supported
+          ? 'DJI RC2/RC3 over USB-C: plug in a data cable, power on the controller, and close DJI Assistant 2. If axes look stuck in Chrome, click Connect DJI (WebHID).'
+          : 'Standard Gamepad API active. Connect any USB/Bluetooth controller and run Bind Sticks to map axes.');
+      wizBox.appendChild(note);
+    }
+
+    this.customEl.appendChild(wizBox);
+
+    // 2. Live Controller Debug Panel (updated dynamically at ~20 Hz while open!)
+    const dbgBox = document.createElement('div');
+    dbgBox.className = 'subpanel';
+    dbgBox.id = 'ctrl-debug-panel';
+    dbgBox.innerHTML =
+      '<div class="subpanel-title"><span>Live Controller Debug</span><span id="dbg-device-meta"></span></div>' +
+      '<div id="dbg-mapped" class="subpanel-note"></div>' +
+      '<div id="dbg-axes" class="debug-axes"></div>' +
+      '<div id="dbg-buttons" class="debug-buttons"></div>' +
+      '<div id="dbg-hid-hex" class="subpanel-note"></div>';
+    this.customEl.appendChild(dbgBox);
+    this.updateLivePanels(0.1);
+  }
+
+  _renderRaceCustomPanel() {
+    const mapId = this.settings.get('mapId');
+    const droneId = this.settings.get('droneId');
+    const targets = getMedalTargets(mapId, droneId);
+    const board = this.race.getLeaderboard(mapId, droneId);
+
+    // 1. Medals & Top-5 Local Leaderboard
+    const lbBox = document.createElement('div');
+    lbBox.className = 'subpanel';
+
+    const lbTitle = document.createElement('div');
+    lbTitle.className = 'subpanel-title';
+    lbTitle.innerHTML = `<span>Medals &amp; Top-5 Leaderboard</span><span>${MAPS[mapId]?.shortName} / ${DRONE_CLASSES[droneId]?.shortName}</span>`;
+    lbBox.appendChild(lbTitle);
+
+    const medals = document.createElement('div');
+    medals.className = 'medal-strip';
+    medals.innerHTML =
+      `<span class="medal-badge gold">GOLD ${formatLapTime(targets.gold)}</span>` +
+      `<span class="medal-badge silver">SILVER ${formatLapTime(targets.silver)}</span>` +
+      `<span class="medal-badge bronze">BRONZE ${formatLapTime(targets.bronze)}</span>`;
+    lbBox.appendChild(medals);
+
+    if (board.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'subpanel-note';
+      empty.textContent = 'No completed laps recorded yet for this map and drone class.';
+      lbBox.appendChild(empty);
+    } else {
+      const table = document.createElement('table');
+      table.className = 'lb-table';
+      table.innerHTML =
+        '<thead><tr><th>#</th><th>Lap Time</th><th>Mode</th><th>Medal</th></tr></thead>' +
+        '<tbody>' +
+        board
+          .map(
+            (entry, i) =>
+              `<tr><td>${i + 1}</td><td>${formatLapTime(entry.lapMs)}</td><td>${String(entry.mode || 'angle').toUpperCase()}</td><td>${entry.medal ? entry.medal.toUpperCase() : '-'}</td></tr>`
+          )
+          .join('') +
+        '</tbody>';
+      lbBox.appendChild(table);
+    }
+    this.customEl.appendChild(lbBox);
+
+    // 2. Friend Ghost Share Codes (Export + Import)
+    const ghostBox = document.createElement('div');
+    ghostBox.className = 'subpanel';
+
+    const gTitle = document.createElement('div');
+    gTitle.className = 'subpanel-title';
+    const frLabel = this.ghost.hasFriend()
+      ? `Friend: ${this.ghost.friendRecord.tag} (${formatLapTime(this.ghost.friendRecord.lapMs)})`
+      : 'No Friend Ghost Loaded';
+    gTitle.innerHTML = `<span>Friend Ghost Share Codes</span><span>${frLabel}</span>`;
+    ghostBox.appendChild(gTitle);
+
+    const exportRow = document.createElement('div');
+    exportRow.className = 'btn-row';
+
+    const tagInput = document.createElement('input');
+    tagInput.type = 'text';
+    tagInput.className = 'text-input';
+    tagInput.style.width = '110px';
+    tagInput.maxLength = 12;
+    tagInput.placeholder = 'Your Tag';
+    tagInput.value = this.ghostPilotTag;
+    tagInput.addEventListener('input', () => {
+      this.ghostPilotTag = tagInput.value.toUpperCase().slice(0, 12);
+    });
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'setting-action-btn';
+    copyBtn.textContent = 'Copy My Best Ghost Code';
+    copyBtn.addEventListener('click', async () => {
+      this.audio?.playUiClick(true);
+      const code = this.ghost.exportBestShareCode(this.ghostPilotTag || 'PILOT');
+      if (!code) {
+        this.ghostStatusMsg = 'Complete at least one lap on this map & drone to export a ghost.';
+        this._buildCustomPanel();
+        return;
+      }
+      codeArea.value = code;
+      try {
+        await navigator.clipboard.writeText(code);
+        this.ghostStatusMsg = `Copied ${code.length}-char share code to clipboard.`;
+      } catch {
+        codeArea.select();
+        this.ghostStatusMsg = `Generated ${code.length}-char code below (select & copy).`;
+      }
+      statusEl.textContent = this.ghostStatusMsg;
+    });
+
+    const clearFrBtn = document.createElement('button');
+    clearFrBtn.type = 'button';
+    clearFrBtn.className = 'setting-action-btn warn';
+    clearFrBtn.textContent = 'Clear Friend';
+    clearFrBtn.addEventListener('click', () => {
+      this.audio?.playUiClick();
+      this.ghost.clearFriendGhost();
+      this.ghostStatusMsg = 'Cleared friend ghost for this map and drone.';
+      this._buildCustomPanel();
+    });
+
+    exportRow.append(tagInput, copyBtn, clearFrBtn);
+    ghostBox.appendChild(exportRow);
+
+    const codeArea = document.createElement('textarea');
+    codeArea.className = 'text-input';
+    codeArea.rows = 2;
+    codeArea.placeholder = 'Paste a friend ghost share code starting with WS3G1:... here, then click Import';
+    ghostBox.appendChild(codeArea);
+
+    const importRow = document.createElement('div');
+    importRow.className = 'btn-row';
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'setting-action-btn';
+    importBtn.textContent = 'Import Friend Ghost';
+    importBtn.addEventListener('click', () => {
+      this.audio?.playUiClick(true);
+      try {
+        const rec = this.ghost.importFriendShareCode(codeArea.value);
+        this.ghostStatusMsg = `Imported ${rec.tag} (${formatLapTime(rec.lapMs)}) for ${MAPS[rec.mapId]?.name || rec.mapId} / ${DRONE_CLASSES[rec.droneId]?.shortName || rec.droneId}.`;
+        this._buildCustomPanel();
+      } catch (err) {
+        this.ghostStatusMsg = `Import error: ${err.message}`;
+        statusEl.textContent = this.ghostStatusMsg;
+      }
+    });
+    importRow.appendChild(importBtn);
+    ghostBox.appendChild(importRow);
+
+    const statusEl = document.createElement('div');
+    statusEl.className = 'subpanel-note';
+    statusEl.style.color = this.ghostStatusMsg.startsWith('Import error')
+      ? 'var(--danger)'
+      : 'var(--cyan)';
+    statusEl.textContent =
+      this.ghostStatusMsg ||
+      'Share codes are 100% offline text strings. Send your code to a friend on another Mac to race side by side.';
+    ghostBox.appendChild(statusEl);
+
+    this.customEl.appendChild(ghostBox);
+  }
+
+  updateLivePanels(dt) {
+    if (!this.open || TABS[this.activeTab]?.id !== 'controller') return;
+    this._debugTick += dt;
+    if (this._debugTick < 0.05) return;
+    this._debugTick = 0;
+
+    const snap = this.input.getDebugSnapshot();
+
+    // Auto-refresh wizard UI when a stick step advances!
+    const wizEl = document.getElementById('wiz-live-status');
+    if (snap.wizard.active) {
+      if (wizEl) {
+        wizEl.textContent = snap.wizard.statusText;
+      }
+      if (this._lastWizStep !== snap.wizard.stepIdx) {
+        this._lastWizStep = snap.wizard.stepIdx;
+        this._buildCustomPanel();
+        return;
+      }
+    } else {
+      this._lastWizStep = -1;
+    }
+
+    const metaEl = document.getElementById('dbg-device-meta');
+    if (metaEl) {
+      metaEl.textContent =
+        snap.backend === 'keyboard'
+          ? 'No gamepad detected (wiggle stick or press button)'
+          : `${snap.deviceName} (${snap.rawAxes.length} axes, ${snap.rawButtons.length} btns)`;
+    }
+
+    const mappedEl = document.getElementById('dbg-mapped');
+    if (mappedEl) {
+      const m = snap.mapped;
+      mappedEl.textContent =
+        `Mapped Mode 2 -> THR: ${(m.throttle * 100).toFixed(0)}% | ` +
+        `YAW: ${m.yaw.toFixed(2)} | PIT: ${m.pitch.toFixed(2)} | ROL: ${m.roll.toFixed(2)}`;
+    }
+
+    const axesEl = document.getElementById('dbg-axes');
+    if (axesEl) {
+      if (snap.rawAxes.length === 0) {
+        axesEl.innerHTML = '<div class="subpanel-note">Waiting for gamepad or WebHID axes...</div>';
+      } else {
+        axesEl.innerHTML = snap.rawAxes
+          .slice(0, 10)
+          .map((v, i) => {
+            const clamped = Math.max(-1, Math.min(1, v));
+            const left = clamped >= 0 ? 50 : 50 + clamped * 50;
+            const width = Math.abs(clamped) * 50;
+            return (
+              `<div class="axis-meter">` +
+              `<div class="axis-meter-head"><span>Axis ${i}</span><span>${clamped.toFixed(3)}</span></div>` +
+              `<div class="axis-bar"><div class="axis-bar-center"></div>` +
+              `<div class="axis-bar-fill" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div></div>` +
+              `</div>`
+            );
+          })
+          .join('');
+      }
+    }
+
+    const btnsEl = document.getElementById('dbg-buttons');
+    if (btnsEl) {
+      btnsEl.innerHTML = snap.rawButtons
+        .slice(0, 24)
+        .map((p, i) => `<span class="btn-pill${p ? ' pressed' : ''}">B${i}</span>`)
+        .join('');
+    }
+
+    const hexEl = document.getElementById('dbg-hid-hex');
+    if (hexEl) {
+      if (snap.webhid.connected) {
+        hexEl.textContent = `WebHID ${snap.webhid.vendorHex}:${snap.webhid.productHex} (${snap.webhid.parseMode}, #${snap.webhid.reportCount}): ${snap.webhid.lastReportHex}`;
+      } else if (snap.gamepads.length > 0) {
+        hexEl.textContent = `Connected Gamepads: ${snap.gamepads.map((g) => `[${g.index}] ${g.id} (${g.mapping})`).join(' ; ')}`;
+      } else {
+        hexEl.textContent = '';
+      }
+    }
   }
 
   show() {
     this.open = true;
     if (this.overlay) this.overlay.hidden = false;
-    this.render();
+    this._rebuildTabView();
   }
 
   close() {
     if (!this.open) return;
     this.open = false;
+    this.input.cancelBindWizard();
     if (this.overlay) this.overlay.hidden = true;
     if (this.onClose) this.onClose();
   }
@@ -272,14 +843,30 @@ export class SettingsUI {
     if (!this.open || !nav) return;
 
     if (nav.back) {
+      this.audio?.playUiClick();
       this.close();
       return;
     }
 
+    if (nav.tabPrev) {
+      this.audio?.playUiClick();
+      this.setTab(this.activeTab - 1);
+      return;
+    }
+    if (nav.tabNext) {
+      this.audio?.playUiClick();
+      this.setTab(this.activeTab + 1);
+      return;
+    }
+
+    if (!this.rows.length) return;
+
     if (nav.up) {
+      this.audio?.playUiClick();
       this.selectedIndex = (this.selectedIndex - 1 + this.rows.length) % this.rows.length;
       this._updateSelectionVisuals(true);
     } else if (nav.down) {
+      this.audio?.playUiClick();
       this.selectedIndex = (this.selectedIndex + 1) % this.rows.length;
       this._updateSelectionVisuals(true);
     }
@@ -304,15 +891,19 @@ export class SettingsUI {
   }
 
   _activateRow(row) {
+    this.audio?.playUiClick(true);
     if (row.key === '__reset') {
       this.settings.resetDefaults();
       this.render();
+    } else if (row.key === '__resetSchool') {
+      if (this.onResetSchool) this.onResetSchool();
     } else if (row.key === '__close') {
       this.close();
     }
   }
 
   _stepRow(row, dir) {
+    this.audio?.playUiClick();
     const curr = this.settings.get(row.key);
     if (row.type === 'bool') {
       this.settings.set(row.key, !curr);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Whoop Sim v2</title>
+  <title>Whoop Sim v3</title>
   <link rel="stylesheet" href="./src/styles.css">
   <script type="importmap">
     {
@@ -16,6 +16,8 @@
 </head>
 <body>
   <canvas id="sim-canvas" aria-label="FPV tinywhoop and freestyle flight simulator"></canvas>
+  <canvas id="fpv-static-canvas" width="160" height="90" aria-hidden="true"></canvas>
+  <div id="split-flash-overlay" aria-hidden="true"></div>
 
   <div id="fpv-reticle" aria-hidden="true"></div>
   <div id="hud-banner" role="status" aria-live="polite"></div>
@@ -44,14 +46,20 @@
             SFX ON
           </button>
           <button id="hud-school-btn" class="chip chip-btn" type="button" title="Toggle Flight School checklist (G)">
-            SCHOOL 0/4
+            SCHOOL 0/8
+          </button>
+          <button id="hud-replay-btn" class="chip chip-btn" type="button" title="Flight Replay Viewer (V)">
+            REPLAY
+          </button>
+          <button id="hud-photo-btn" class="chip chip-btn" type="button" title="Free-Camera Photo Mode (F)">
+            PHOTO
           </button>
           <button id="hud-settings-btn" class="chip chip-btn chip-accent" type="button" title="Open Settings (O, Tab, or D-pad Up)">
             SETTINGS
           </button>
         </div>
 
-        <aside id="school-card" class="school-card" aria-label="Flight School challenges">
+        <aside id="school-card" class="school-card" aria-label="Flight School milestones">
           <div class="school-title">Flight School</div>
           <ul id="school-list" class="school-list"></ul>
         </aside>
@@ -61,7 +69,7 @@
         <div class="timing-panel">
           <div class="metric">
             <span class="metric-label">Gate</span>
-            <span id="hud-gate" class="metric-val">1 / 9</span>
+            <span id="hud-gate" class="metric-val">1 / 18</span>
           </div>
           <div class="metric">
             <span class="metric-label">Lap</span>
@@ -75,8 +83,11 @@
             <span class="metric-label">Best</span>
             <span id="hud-lap-best" class="metric-val">--:--.--</span>
           </div>
+          <div id="hud-medal" class="medal-badge" hidden>NONE</div>
         </div>
         <div class="timing-subrow">
+          <span id="hud-battery" class="mini-chip">4.35V 1S</span>
+          <span id="hud-link" class="mini-chip">LQ 99%</span>
           <span id="hud-ghost-status" class="mini-chip" data-state="none">GHOST NONE</span>
           <span id="hud-split-delta" class="split-delta" hidden></span>
         </div>
@@ -102,14 +113,42 @@
       </div>
 
       <div class="hint-chip">
-        Mode: O/Tri (1) | Reset: Sq/R1 (R) | Restart: L1/X (T) | Cam: Pad (C) | Pause: Opt (P) | Settings: D-Up (O) | Audio: M
+        Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | Replay: V | Photo: F | Audio: M
       </div>
     </div>
   </div>
 
+  <!-- Flight Replay Scrub Bar -->
+  <div id="replay-overlay" hidden>
+    <div class="replay-bar">
+      <span class="replay-badge">REPLAY</span>
+      <button id="btn-replay-play" class="chip chip-btn chip-accent" type="button">Pause</button>
+      <button id="btn-replay-back" class="chip chip-btn" type="button">-1s</button>
+      <input id="replay-scrub" class="replay-scrub" type="range" min="0" max="60" step="0.05" value="0" aria-label="Replay timeline">
+      <span id="replay-time" class="replay-time">00.0s / 00.0s</span>
+      <button id="btn-replay-speed" class="chip chip-btn" type="button">1.0x</button>
+      <button id="btn-replay-cam" class="chip chip-btn" type="button">CHASE</button>
+      <button id="btn-replay-exit" class="chip chip-btn" type="button">Exit (V)</button>
+    </div>
+  </div>
+
+  <!-- Photo Mode Floating Pill -->
+  <div id="photo-overlay" hidden>
+    <div id="photo-toolbar" class="photo-bar">
+      <span class="replay-badge">PHOTO MODE</span>
+      <span class="photo-hint">WASD/QE Move | Shift Fast | Drag Look | Scroll FOV | H Hide UI</span>
+      <button id="btn-photo-snap" class="chip chip-btn chip-accent" type="button">Save PNG</button>
+      <button id="btn-photo-exit" class="chip chip-btn" type="button">Exit (F)</button>
+    </div>
+  </div>
+
+  <!-- Pause Modal (cinematic orbit runs behind it) -->
   <div id="pause-overlay" hidden>
     <div class="pause-card">
-      <div class="pause-title">Paused</div>
+      <div class="pause-header">
+        <div class="pause-title">Paused</div>
+        <span id="pause-map-badge" class="mini-chip">NEON BANDO</span>
+      </div>
       <div class="pause-grid">
         <div><strong>Left Stick / W S A D</strong></div><div>Throttle + Yaw</div>
         <div><strong>Right Stick / Arrows</strong></div><div>Pitch + Roll</div>
@@ -117,26 +156,34 @@
         <div><strong>Square or R1 / R</strong></div><div>Reset to launch pad</div>
         <div><strong>L1 or Cross / T</strong></div><div>Restart course</div>
         <div><strong>Touchpad or Share / C</strong></div><div>Cycle FPV / Chase / Orbit</div>
-        <div><strong>D-pad Up / O or Tab</strong></div><div>Settings (Maps, Drones, Rates)</div>
+        <div><strong>D-pad Up / O or Tab</strong></div><div>Settings, DJI Controller, Ghosts</div>
+        <div><strong>V / F</strong></div><div>Flight Replay / Photo Mode</div>
         <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
         <div><strong>M / G</strong></div><div>Mute audio / Toggle School</div>
       </div>
       <div class="pause-actions">
         <button id="btn-resume" type="button">Resume</button>
         <button id="btn-open-settings" type="button">Settings</button>
+        <button id="btn-pause-replay" type="button">Replay</button>
+        <button id="btn-pause-photo" type="button">Photo</button>
         <button id="btn-restart" type="button">Restart</button>
       </div>
     </div>
   </div>
 
+  <!-- Tabbed Settings Modal (Flight, Controller, Race & Ghosts, FX & Audio) -->
   <div id="settings-overlay" hidden>
     <div class="settings-card" role="dialog" aria-modal="true" aria-label="Simulator Settings">
       <div class="settings-header">
         <div class="pause-title">Settings</div>
-        <div class="settings-nav-hint">D-Pad / Arrows: Move &amp; Adjust | Cross / Enter: Select | Circle / Esc: Fly</div>
-        <button id="btn-settings-close" class="chip chip-btn" type="button">Close</button>
+        <div class="settings-nav-hint">Q/E or L1/R1: Tabs | D-Pad/Arrows: Adjust | Enter/X: Select | Esc/O: Fly</div>
+        <button id="btn-settings-close" class="chip chip-btn" type="button">Fly</button>
       </div>
-      <div id="settings-list" class="settings-list"></div>
+      <div id="settings-tabs" class="settings-tabs" role="tablist"></div>
+      <div id="settings-body" class="settings-body">
+        <div id="settings-list" class="settings-list"></div>
+        <div id="settings-custom" class="settings-custom"></div>
+      </div>
       <div id="settings-desc" class="settings-desc"></div>
     </div>
   </div>
