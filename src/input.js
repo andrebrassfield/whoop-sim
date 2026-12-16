@@ -1,8 +1,13 @@
-// Unified DualSense Gamepad API + Keyboard input pipeline.
-// Preserves v1 Mode 2 controller map and keyboard mirror identically, adds
-// configurable deadzone / yaw & pitch invert, and controller+keyboard menu nav.
+// Unified InputManager for Whoop Sim v3:
+// Preserves v1/v2 DualSense Edge default path and keyboard mirror identically,
+// adds built-in DJI FPV RC2 & Generic RC presets, per-device calibration profiles in
+// localStorage, an interactive Bind Sticks wizard, Chrome/Edge WebHID fallback, and
+// a live raw axis/button debug snapshot.
 
 import { INPUT, getDroneClass } from './config.js';
+import { WebHIDController } from './webhid.js';
+
+const PROFILES_STORAGE_KEY = 'whoop_sim_v3_controller_profiles';
 
 export const GP_BUTTON = {
   CROSS: 0,
@@ -25,6 +30,57 @@ export const GP_BUTTON = {
   TOUCHPAD: 17,
 };
 
+export const CONTROLLER_PRESETS = {
+  dualsense: {
+    id: 'dualsense',
+    name: 'DualSense Edge / Standard',
+    throttleAxis: 1,
+    throttleInvert: true,
+    throttleCentering: true,
+    yawAxis: 0,
+    yawInvert: false,
+    pitchAxis: 3,
+    pitchInvert: true,
+    rollAxis: 2,
+    rollInvert: false,
+  },
+  'dji-rc2': {
+    id: 'dji-rc2',
+    name: 'DJI FPV RC 2 (Mode 2)',
+    throttleAxis: 2,
+    throttleInvert: false,
+    throttleCentering: false,
+    yawAxis: 3,
+    yawInvert: false,
+    pitchAxis: 1,
+    pitchInvert: false,
+    rollAxis: 0,
+    rollInvert: false,
+  },
+  'generic-rc': {
+    id: 'generic-rc',
+    name: 'Generic USB RC (Mode 2 AETR)',
+    throttleAxis: 2,
+    throttleInvert: false,
+    throttleCentering: false,
+    yawAxis: 3,
+    yawInvert: false,
+    pitchAxis: 1,
+    pitchInvert: false,
+    rollAxis: 0,
+    rollInvert: false,
+  },
+};
+
+const WIZARD_STEPS = [
+  { id: 'center', title: 'Step 1/5: Center Sticks', prompt: 'Center pitch, roll, and yaw. Put throttle at rest (bottom if non-centering), then click Capture Baseline.' },
+  { id: 'throttle', title: 'Step 2/5: Move Throttle UP', prompt: 'Push the Left Stick UP to full throttle and hold briefly until detected.' },
+  { id: 'yaw', title: 'Step 3/5: Move Yaw RIGHT', prompt: 'Push the Left Stick RIGHT (yaw right) and hold briefly until detected.' },
+  { id: 'pitch', title: 'Step 4/5: Move Pitch FORWARD', prompt: 'Push the Right Stick UP/FORWARD (nose down) and hold briefly until detected.' },
+  { id: 'roll', title: 'Step 5/5: Move Roll RIGHT', prompt: 'Push the Right Stick RIGHT (bank right) and hold briefly until detected.' },
+  { id: 'confirm', title: 'Calibration Ready', prompt: 'Verify all four sticks respond cleanly below, toggle Non-Centering Throttle if needed, and click Save Profile.' },
+];
+
 export function applyDeadzone(value, deadzone = INPUT.deadzone) {
   const clamped = Math.max(-1, Math.min(1, value));
   const abs = Math.abs(clamped);
@@ -43,6 +99,10 @@ function cleanControllerName(id) {
   return `${cleaned.slice(0, 25)}...`;
 }
 
+function isDJIDeviceId(id) {
+  return Boolean(id && /dji|2ca3|1020/i.test(id));
+}
+
 export class InputManager {
   constructor({ onFirstGesture } = {}) {
     this.onFirstGesture = onFirstGesture || null;
@@ -51,8 +111,10 @@ export class InputManager {
     this.deadzone = INPUT.deadzone;
     this.invertYaw = false;
     this.invertPitch = false;
+    this.controllerPreset = 'auto';
     this.kbHoverThrottle = INPUT.kbThrottleHover;
     this.menuActive = false;
+    this.photoModeActive = false;
 
     this.keys = new Set();
     this.pendingActions = {
@@ -64,6 +126,9 @@ export class InputManager {
       toggleAudio: false,
       toggleSettings: false,
       toggleSchool: false,
+      toggleReplay: false,
+      togglePhoto: false,
+      togglePhotoHud: false,
     };
 
     this.pendingNav = {
@@ -73,6 +138,8 @@ export class InputManager {
       right: false,
       confirm: false,
       back: false,
+      tabPrev: false,
+      tabNext: false,
     };
 
     // Keyboard smoothed axes and virtual throttle
@@ -84,8 +151,38 @@ export class InputManager {
     // Gamepad tracking
     this.activeGamepadIndex = null;
     this.gamepadName = null;
-    this.prevButtons = new Array(20).fill(false);
+    this.prevButtons = new Array(24).fill(false);
     this.navHoldTimer = 0;
+
+    // Per-device saved profiles
+    this.profiles = this._loadProfiles();
+
+    // Optional Chrome/Edge WebHID fallback
+    this.webhid = new WebHIDController();
+
+    // Live raw snapshot for debug panel and Bind Sticks wizard
+    this.lastRawAxes = [];
+    this.lastRawButtons = [];
+    this.lastDeviceId = '';
+    this.lastDeviceName = 'Keyboard';
+    this.lastInputBackend = 'keyboard'; // 'keyboard' | 'gamepad' | 'webhid'
+    this.lastProfileSource = 'preset';
+    this.lastActiveProfile = CONTROLLER_PRESETS.dualsense;
+
+    // Bind Sticks wizard state
+    this.wizard = {
+      active: false,
+      stepIdx: 0,
+      baseline: [],
+      candidateAxis: -1,
+      candidateSign: 1,
+      candidateHold: 0,
+      usedAxes: new Set(),
+      draft: null,
+      deviceId: '',
+      deviceName: '',
+      statusText: '',
+    };
 
     this.state = {
       throttle: 0,
@@ -116,10 +213,30 @@ export class InputManager {
     this._scanGamepads();
   }
 
+  _loadProfiles() {
+    try {
+      const raw = window.localStorage.getItem(PROFILES_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  _saveProfiles() {
+    try {
+      window.localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(this.profiles));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   applySettings(settings) {
     this.deadzone = settings.deadzone;
     this.invertYaw = Boolean(settings.invertYaw);
     this.invertPitch = Boolean(settings.invertPitch);
+    this.controllerPreset = settings.controllerPreset || 'auto';
     const cls = getDroneClass(settings.droneId);
     this.kbHoverThrottle = Math.max(0.26, cls.hoverThrottle - 0.005);
   }
@@ -128,8 +245,184 @@ export class InputManager {
     this.menuActive = Boolean(active);
   }
 
+  setPhotoModeActive(active) {
+    this.photoModeActive = Boolean(active);
+  }
+
   resetKeyboardThrottle() {
     this.kbThrottle = 0;
+  }
+
+  _resolveProfile(deviceId, gpMapping) {
+    if (deviceId && this.profiles[deviceId]) {
+      return { profile: this.profiles[deviceId], source: 'custom' };
+    }
+    if (this.controllerPreset && this.controllerPreset !== 'auto' && CONTROLLER_PRESETS[this.controllerPreset]) {
+      return { profile: CONTROLLER_PRESETS[this.controllerPreset], source: `preset:${this.controllerPreset}` };
+    }
+    if (isDJIDeviceId(deviceId)) {
+      return { profile: CONTROLLER_PRESETS['dji-rc2'], source: 'auto:dji-rc2' };
+    }
+    if (gpMapping === 'standard') {
+      return { profile: CONTROLLER_PRESETS.dualsense, source: 'auto:dualsense' };
+    }
+    return { profile: CONTROLLER_PRESETS['generic-rc'], source: 'auto:generic-rc' };
+  }
+
+  saveDeviceProfile(deviceId, profile) {
+    if (!deviceId || !profile) return;
+    this.profiles[deviceId] = { ...profile };
+    this._saveProfiles();
+  }
+
+  clearDeviceProfile(deviceId = this.lastDeviceId) {
+    if (!deviceId || !this.profiles[deviceId]) return;
+    delete this.profiles[deviceId];
+    this._saveProfiles();
+  }
+
+  updateCurrentProfileField(field, value) {
+    const id = this.lastDeviceId;
+    if (!id) return;
+    const base = this.profiles[id] ? { ...this.profiles[id] } : { ...this.lastActiveProfile };
+    base[field] = value;
+    this.saveDeviceProfile(id, base);
+  }
+
+  // Interactive Bind Sticks Wizard
+  startBindWizard() {
+    if (!this.lastDeviceId || this.lastInputBackend === 'keyboard') {
+      return { ok: false, error: 'Connect a controller via USB/Bluetooth or WebHID first.' };
+    }
+    this.wizard = {
+      active: true,
+      stepIdx: 0,
+      baseline: [...this.lastRawAxes],
+      candidateAxis: -1,
+      candidateSign: 1,
+      candidateHold: 0,
+      usedAxes: new Set(),
+      draft: {
+        ...this.lastActiveProfile,
+        name: `${this.lastDeviceName} (Custom)`,
+      },
+      deviceId: this.lastDeviceId,
+      deviceName: this.lastDeviceName,
+      statusText: 'Hold sticks steady and click Capture Baseline.',
+    };
+    return { ok: true };
+  }
+
+  captureWizardBaseline() {
+    if (!this.wizard.active) return;
+    this.wizard.baseline = [...this.lastRawAxes];
+    this.wizard.stepIdx = 1;
+    this.wizard.candidateAxis = -1;
+    this.wizard.candidateHold = 0;
+    this.wizard.usedAxes.clear();
+    this.wizard.statusText = 'Waiting for throttle movement...';
+  }
+
+  toggleWizardThrottleCentering() {
+    if (!this.wizard.active || !this.wizard.draft) return;
+    this.wizard.draft.throttleCentering = !this.wizard.draft.throttleCentering;
+  }
+
+  toggleWizardInvert(channel) {
+    if (!this.wizard.active || !this.wizard.draft) return;
+    const key = `${channel}Invert`;
+    this.wizard.draft[key] = !this.wizard.draft[key];
+  }
+
+  finishBindWizard() {
+    if (!this.wizard.active || !this.wizard.draft) return false;
+    this.saveDeviceProfile(this.wizard.deviceId, this.wizard.draft);
+    this.wizard.active = false;
+    return true;
+  }
+
+  cancelBindWizard() {
+    this.wizard.active = false;
+  }
+
+  getBindWizardState() {
+    const step = WIZARD_STEPS[this.wizard.stepIdx] || WIZARD_STEPS[0];
+    return {
+      active: this.wizard.active,
+      stepIdx: this.wizard.stepIdx,
+      step,
+      draft: this.wizard.draft,
+      deviceName: this.wizard.deviceName,
+      candidateAxis: this.wizard.candidateAxis,
+      candidateHold: this.wizard.candidateHold,
+      statusText: this.wizard.statusText,
+    };
+  }
+
+  _updateBindWizard(dt, rawAxes) {
+    if (!this.wizard.active) return;
+    const step = WIZARD_STEPS[this.wizard.stepIdx];
+    if (!step || step.id === 'center' || step.id === 'confirm') return;
+
+    let bestAxis = -1;
+    let bestDelta = 0;
+    let bestDiff = 0;
+
+    for (let i = 0; i < rawAxes.length; i += 1) {
+      if (this.wizard.usedAxes.has(i)) continue;
+      const base = this.wizard.baseline[i] ?? 0;
+      const diff = rawAxes[i] - base;
+      const mag = Math.abs(diff);
+      if (mag > bestDelta) {
+        bestDelta = mag;
+        bestAxis = i;
+        bestDiff = diff;
+      }
+    }
+
+    if (bestAxis >= 0 && bestDelta > 0.34) {
+      const sign = bestDiff >= 0 ? 1 : -1;
+      if (this.wizard.candidateAxis === bestAxis && this.wizard.candidateSign === sign) {
+        this.wizard.candidateHold += dt;
+      } else {
+        this.wizard.candidateAxis = bestAxis;
+        this.wizard.candidateSign = sign;
+        this.wizard.candidateHold = 0;
+      }
+      this.wizard.statusText = `Detected Axis ${bestAxis} (${sign > 0 ? '+' : '-'}), hold steady...`;
+
+      if (this.wizard.candidateHold >= 0.38) {
+        const d = this.wizard.draft;
+        const invert = sign < 0;
+        if (step.id === 'throttle') {
+          d.throttleAxis = bestAxis;
+          d.throttleInvert = invert;
+          // Auto-infer non-centering throttle if baseline sat near -0.85 or +0.85
+          const baseVal = this.wizard.baseline[bestAxis] ?? 0;
+          d.throttleCentering = Math.abs(baseVal) < 0.45;
+        } else if (step.id === 'yaw') {
+          d.yawAxis = bestAxis;
+          d.yawInvert = invert;
+        } else if (step.id === 'pitch') {
+          d.pitchAxis = bestAxis;
+          d.pitchInvert = invert;
+        } else if (step.id === 'roll') {
+          d.rollAxis = bestAxis;
+          d.rollInvert = invert;
+        }
+        this.wizard.usedAxes.add(bestAxis);
+        this.wizard.stepIdx += 1;
+        this.wizard.candidateAxis = -1;
+        this.wizard.candidateHold = 0;
+        this.wizard.statusText =
+          this.wizard.stepIdx < WIZARD_STEPS.length - 1
+            ? `Bound ${step.id.toUpperCase()} to Axis ${bestAxis}. Next control...`
+            : 'All 4 sticks bound. Review preview and click Save Profile.';
+      }
+    } else {
+      this.wizard.candidateHold = Math.max(0, this.wizard.candidateHold - dt * 2);
+      this.wizard.statusText = `Move ${step.id.toUpperCase()} firmly to detect axis...`;
+    }
   }
 
   _fireGesture() {
@@ -144,6 +437,16 @@ export class InputManager {
 
   _onKeyDown(event) {
     this._fireGesture();
+
+    // Do not intercept typing inside text inputs (e.g., Ghost Share Code import box)
+    const tag = event.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (event.code === 'Escape') {
+        event.target.blur();
+      }
+      return;
+    }
+
     const code = event.code;
     if (
       code === 'ArrowUp' ||
@@ -156,11 +459,23 @@ export class InputManager {
       event.preventDefault();
     }
 
+    if (this.photoModeActive) {
+      if (!event.repeat && (code === 'KeyF' || code === 'Escape')) {
+        this.pendingActions.togglePhoto = true;
+      } else if (!event.repeat && code === 'KeyH') {
+        this.pendingActions.togglePhotoHud = true;
+      }
+      this.keys.add(code);
+      return;
+    }
+
     if (this.menuActive) {
       if (code === 'ArrowUp' || code === 'KeyW') this.pendingNav.up = true;
       else if (code === 'ArrowDown' || code === 'KeyS') this.pendingNav.down = true;
       else if (code === 'ArrowLeft' || code === 'KeyA') this.pendingNav.left = true;
       else if (code === 'ArrowRight' || code === 'KeyD') this.pendingNav.right = true;
+      else if (!event.repeat && code === 'KeyQ') this.pendingNav.tabPrev = true;
+      else if (!event.repeat && code === 'KeyE') this.pendingNav.tabNext = true;
       else if (!event.repeat && (code === 'Enter' || code === 'Space')) this.pendingNav.confirm = true;
       else if (!event.repeat && (code === 'Escape' || code === 'KeyO' || code === 'Tab')) {
         this.pendingNav.back = true;
@@ -181,6 +496,8 @@ export class InputManager {
       else if (code === 'KeyM') this.pendingActions.toggleAudio = true;
       else if (code === 'KeyO' || code === 'Tab') this.pendingActions.toggleSettings = true;
       else if (code === 'KeyG') this.pendingActions.toggleSchool = true;
+      else if (code === 'KeyV') this.pendingActions.toggleReplay = true;
+      else if (code === 'KeyF') this.pendingActions.togglePhoto = true;
     }
 
     this.keys.add(code);
@@ -243,44 +560,69 @@ export class InputManager {
     return null;
   }
 
-  _isButtonPressed(gp, index) {
-    const btn = gp.buttons[index];
+  _isButtonPressed(buttons, index) {
+    const btn = buttons[index];
+    if (typeof btn === 'boolean') return btn;
     return Boolean(btn && (btn.pressed || btn.value > 0.5));
   }
 
-  _isButtonRising(gp, index) {
-    const pressed = this._isButtonPressed(gp, index);
+  _isButtonRising(buttons, index) {
+    const pressed = this._isButtonPressed(buttons, index);
     const wasPressed = Boolean(this.prevButtons[index]);
     return pressed && !wasPressed;
+  }
+
+  _mapSticksWithProfile(rawAxes, profile) {
+    const rawThr = rawAxes[profile.throttleAxis] ?? 0;
+    const rawYaw = rawAxes[profile.yawAxis] ?? 0;
+    const rawPit = rawAxes[profile.pitchAxis] ?? 0;
+    const rawRol = rawAxes[profile.rollAxis] ?? 0;
+
+    const signedThr = rawThr * (profile.throttleInvert ? -1 : 1);
+    let throttle;
+    if (profile.throttleCentering === false) {
+      // Non-centering RC throttle (DJI RC2, EdgeTX): full linear travel [-1..+1] -> [0..1]
+      const linear = (signedThr + 1) * 0.5;
+      throttle = linear <= 0.025 ? 0 : Math.min(1, (linear - 0.025) / 0.975);
+    } else {
+      const thrDz = applyDeadzone(signedThr, this.deadzone);
+      throttle = Math.max(0, Math.min(1, (thrDz + 1) * 0.5));
+    }
+
+    const yawSign = (profile.yawInvert ? -1 : 1) * (this.invertYaw ? -1 : 1);
+    const pitchSign = (profile.pitchInvert ? -1 : 1) * (this.invertPitch ? -1 : 1);
+    const rollSign = profile.rollInvert ? -1 : 1;
+
+    const yaw = applyDeadzone(rawYaw, this.deadzone) * yawSign;
+    const pitch = applyDeadzone(rawPit, this.deadzone) * pitchSign;
+    const roll = applyDeadzone(rawRol, this.deadzone) * rollSign;
+
+    return { throttle, yaw, pitch, roll };
   }
 
   poll(dt) {
     const actions = { ...this.pendingActions };
     const nav = { ...this.pendingNav };
 
-    for (const key of Object.keys(this.pendingActions)) {
-      this.pendingActions[key] = false;
-    }
-    for (const key of Object.keys(this.pendingNav)) {
-      this.pendingNav[key] = false;
-    }
+    for (const key of Object.keys(this.pendingActions)) this.pendingActions[key] = false;
+    for (const key of Object.keys(this.pendingNav)) this.pendingNav[key] = false;
 
-    // Keyboard flight axes (paused while menu is open)
-    const kbUp = !this.menuActive && this.keys.has('KeyW');
-    const kbDown = !this.menuActive && this.keys.has('KeyS');
-    const kbYawTarget = !this.menuActive
+    const flightBlocked = this.menuActive || this.photoModeActive;
+    const kbUp = !flightBlocked && this.keys.has('KeyW');
+    const kbDown = !flightBlocked && this.keys.has('KeyS');
+    const kbYawTarget = !flightBlocked
       ? (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0)
       : 0;
-    const kbPitchTarget = !this.menuActive
+    const kbPitchTarget = !flightBlocked
       ? (this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('ArrowDown') ? 1 : 0)
       : 0;
-    const kbRollTarget = !this.menuActive
+    const kbRollTarget = !flightBlocked
       ? (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0)
       : 0;
     const kbFlightActive =
       kbUp || kbDown || kbYawTarget !== 0 || kbPitchTarget !== 0 || kbRollTarget !== 0;
 
-    if (!this.menuActive) {
+    if (!flightBlocked) {
       if (kbUp && !kbDown) {
         const kick = Math.max(0.24, this.kbHoverThrottle - 0.06);
         if (this.kbThrottle < kick) this.kbThrottle = Math.min(kick, this.kbThrottle + dt * 3.5);
@@ -301,94 +643,119 @@ export class InputManager {
     this.kbPitch += (kbPitchTarget - this.kbPitch) * ramp;
     this.kbRoll += (kbRollTarget - this.kbRoll) * ramp;
 
-    // Poll Gamepad API
-    const gp = this._scanGamepads();
     let throttle = this.kbThrottle;
     let yaw = this.kbYaw * (this.invertYaw ? -1 : 1);
     let pitch = this.kbPitch * (this.invertPitch ? -1 : 1);
     let roll = this.kbRoll;
     let source = 'keyboard';
+    let controllerName = 'Keyboard';
+    let gamepadConnected = false;
 
-    if (gp) {
-      // Any button press unlocks Web Audio cleanly
-      for (let i = 0; i < Math.min(gp.buttons.length, 18); i += 1) {
-        if (this._isButtonPressed(gp, i)) {
+    // Prioritize WebHID if explicitly connected by user (bypasses Chrome Gamepad API DJI bug),
+    // otherwise standard Gamepad API stays the zero-click default path.
+    const useWebHID = this.webhid.connected && this.webhid.axes.length >= 2;
+    const gp = useWebHID ? null : this._scanGamepads();
+
+    if (useWebHID || gp) {
+      const rawAxes = useWebHID ? this.webhid.axes : Array.from(gp.axes || []);
+      const rawButtons = useWebHID ? this.webhid.buttons : gp.buttons || [];
+      const deviceId = useWebHID ? this.webhid.deviceId : gp.id;
+      const gpMapping = useWebHID ? 'webhid' : gp.mapping;
+
+      this.lastRawAxes = rawAxes;
+      this.lastRawButtons = Array.from({ length: Math.min(rawButtons.length, 24) }, (_, i) =>
+        this._isButtonPressed(rawButtons, i)
+      );
+      this.lastDeviceId = deviceId;
+      this.lastDeviceName = useWebHID ? this.webhid.deviceName : cleanControllerName(gp.id);
+      this.lastInputBackend = useWebHID ? 'webhid' : 'gamepad';
+
+      for (let i = 0; i < Math.min(rawButtons.length, 18); i += 1) {
+        if (this._isButtonPressed(rawButtons, i)) {
           this._fireGesture();
           break;
         }
       }
 
-      if (this.menuActive) {
-        // Controller navigation inside Settings / Pause panel
-        if (this._isButtonRising(gp, GP_BUTTON.DPAD_UP)) nav.up = true;
-        if (this._isButtonRising(gp, GP_BUTTON.DPAD_DOWN)) nav.down = true;
-        if (this._isButtonRising(gp, GP_BUTTON.DPAD_LEFT)) nav.left = true;
-        if (this._isButtonRising(gp, GP_BUTTON.DPAD_RIGHT)) nav.right = true;
-        if (this._isButtonRising(gp, GP_BUTTON.CROSS)) nav.confirm = true;
-        if (this._isButtonRising(gp, GP_BUTTON.CIRCLE)) nav.back = true;
-        if (this._isButtonRising(gp, GP_BUTTON.OPTIONS)) actions.togglePause = true;
+      if (this.wizard.active) {
+        this._updateBindWizard(dt, rawAxes);
+      }
 
-        // Repeatable D-pad left/right when held for smooth slider stepping
-        const holdL = this._isButtonPressed(gp, GP_BUTTON.DPAD_LEFT);
-        const holdR = this._isButtonPressed(gp, GP_BUTTON.DPAD_RIGHT);
-        if (holdL || holdR) {
-          this.navHoldTimer += dt;
-          if (this.navHoldTimer > 0.34) {
-            this.navHoldTimer = 0.25;
-            if (holdL) nav.left = true;
-            if (holdR) nav.right = true;
+      // Menu & flight buttons (standard Gamepad API mappings preserved identically)
+      if (!useWebHID) {
+        if (this.menuActive) {
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_UP)) nav.up = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_DOWN)) nav.down = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_LEFT)) nav.left = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_RIGHT)) nav.right = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.CROSS)) nav.confirm = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.CIRCLE)) nav.back = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.L1)) nav.tabPrev = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.R1)) nav.tabNext = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.OPTIONS)) actions.togglePause = true;
+
+          const holdL = this._isButtonPressed(rawButtons, GP_BUTTON.DPAD_LEFT);
+          const holdR = this._isButtonPressed(rawButtons, GP_BUTTON.DPAD_RIGHT);
+          if (holdL || holdR) {
+            this.navHoldTimer += dt;
+            if (this.navHoldTimer > 0.34) {
+              this.navHoldTimer = 0.25;
+              if (holdL) nav.left = true;
+              if (holdR) nav.right = true;
+            }
+          } else {
+            this.navHoldTimer = 0;
           }
-        } else {
-          this.navHoldTimer = 0;
-        }
-      } else {
-        // Exact v1 flight button bindings (unchanged!)
-        if (this._isButtonRising(gp, GP_BUTTON.CIRCLE) || this._isButtonRising(gp, GP_BUTTON.TRIANGLE)) {
-          actions.toggleMode = true;
-        }
-        if (this._isButtonRising(gp, GP_BUTTON.SQUARE) || this._isButtonRising(gp, GP_BUTTON.R1)) {
-          actions.resetPad = true;
-        }
-        if (this._isButtonRising(gp, GP_BUTTON.L1) || this._isButtonRising(gp, GP_BUTTON.CROSS)) {
-          actions.restartCourse = true;
-        }
-        if (this._isButtonRising(gp, GP_BUTTON.OPTIONS)) {
-          actions.togglePause = true;
-        }
-        if (this._isButtonRising(gp, GP_BUTTON.TOUCHPAD) || this._isButtonRising(gp, GP_BUTTON.SHARE)) {
-          actions.toggleCamera = true;
-        }
-        // D-pad Up opens Settings quickly when flying (unused in v1)
-        if (this._isButtonRising(gp, GP_BUTTON.DPAD_UP)) {
-          actions.toggleSettings = true;
+        } else if (!this.photoModeActive) {
+          if (this._isButtonRising(rawButtons, GP_BUTTON.CIRCLE) || this._isButtonRising(rawButtons, GP_BUTTON.TRIANGLE)) {
+            actions.toggleMode = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.SQUARE) || this._isButtonRising(rawButtons, GP_BUTTON.R1)) {
+            actions.resetPad = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.L1) || this._isButtonRising(rawButtons, GP_BUTTON.CROSS)) {
+            actions.restartCourse = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.OPTIONS)) {
+            actions.togglePause = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.TOUCHPAD) || this._isButtonRising(rawButtons, GP_BUTTON.SHARE)) {
+            actions.toggleCamera = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_UP)) {
+            actions.toggleSettings = true;
+          }
         }
       }
 
-      // Snapshot button states for rising-edge detection
-      const len = Math.min(gp.buttons.length, this.prevButtons.length);
+      const len = Math.min(rawButtons.length, this.prevButtons.length);
       for (let i = 0; i < len; i += 1) {
-        this.prevButtons[i] = this._isButtonPressed(gp, i);
+        this.prevButtons[i] = this._isButtonPressed(rawButtons, i);
       }
 
-      // Standard Mode 2 axes
-      const rawYaw = gp.axes[0] ?? 0;
-      const rawThrottleAxis = gp.axes[1] ?? 0;
-      const rawRoll = gp.axes[2] ?? 0;
-      const rawPitchAxis = gp.axes[3] ?? 0;
+      const resolved = this._resolveProfile(deviceId, gpMapping);
+      const activeProfile =
+        this.wizard.active && this.wizard.draft ? this.wizard.draft : resolved.profile;
+      this.lastActiveProfile = activeProfile;
+      this.lastProfileSource = resolved.source;
 
-      const gpYaw = applyDeadzone(rawYaw, this.deadzone) * (this.invertYaw ? -1 : 1);
-      const gpThrottleSigned = applyDeadzone(-rawThrottleAxis, this.deadzone);
-      const gpThrottle = Math.max(0, Math.min(1, (gpThrottleSigned + 1) * 0.5));
-      const gpRoll = applyDeadzone(rawRoll, this.deadzone);
-      const gpPitch = applyDeadzone(-rawPitchAxis, this.deadzone) * (this.invertPitch ? -1 : 1);
+      const mapped = this._mapSticksWithProfile(rawAxes, activeProfile);
+      gamepadConnected = true;
+      controllerName = this.lastDeviceName;
 
       if (!kbFlightActive) {
-        throttle = gpThrottle;
-        yaw = gpYaw;
-        pitch = gpPitch;
-        roll = gpRoll;
-        source = 'gamepad';
+        throttle = mapped.throttle;
+        yaw = mapped.yaw;
+        pitch = mapped.pitch;
+        roll = mapped.roll;
+        source = useWebHID ? 'webhid' : 'gamepad';
       }
+    } else {
+      this.lastRawAxes = [];
+      this.lastRawButtons = [];
+      this.lastDeviceId = '';
+      this.lastDeviceName = 'Keyboard';
+      this.lastInputBackend = 'keyboard';
     }
 
     this.state.throttle = throttle;
@@ -396,12 +763,59 @@ export class InputManager {
     this.state.pitch = pitch;
     this.state.roll = roll;
     this.state.source = source;
-    this.state.gamepadConnected = Boolean(gp);
-    this.state.controllerName = gp ? this.gamepadName : 'Keyboard';
+    this.state.gamepadConnected = gamepadConnected;
+    this.state.controllerName = controllerName;
     this.state.actions = actions;
     this.state.nav = nav;
 
     return this.state;
+  }
+
+  getDebugSnapshot() {
+    const pads = [];
+    if (typeof navigator !== 'undefined' && navigator.getGamepads) {
+      const list = navigator.getGamepads() || [];
+      for (let i = 0; i < list.length; i += 1) {
+        const g = list[i];
+        if (!g || !g.connected) continue;
+        pads.push({
+          index: g.index,
+          id: g.id,
+          mapping: g.mapping || 'non-standard',
+          axesCount: g.axes.length,
+          buttonsCount: g.buttons.length,
+        });
+      }
+    }
+
+    // Detect likely Chromium Issue #40237333 (DJI pad over Gamepad API with >=2 axes pinned at extreme edge)
+    let pinnedCount = 0;
+    for (let i = 0; i < Math.min(4, this.lastRawAxes.length); i += 1) {
+      if (Math.abs(this.lastRawAxes[i]) >= 0.985) pinnedCount += 1;
+    }
+    const stuckAxisWarning =
+      this.lastInputBackend === 'gamepad' && isDJIDeviceId(this.lastDeviceId) && pinnedCount >= 2;
+
+    return {
+      backend: this.lastInputBackend,
+      deviceId: this.lastDeviceId,
+      deviceName: this.lastDeviceName,
+      profileSource: this.lastProfileSource,
+      profile: this.lastActiveProfile,
+      hasCustomProfile: Boolean(this.lastDeviceId && this.profiles[this.lastDeviceId]),
+      rawAxes: this.lastRawAxes,
+      rawButtons: this.lastRawButtons,
+      mapped: {
+        throttle: this.state.throttle,
+        yaw: this.state.yaw,
+        pitch: this.state.pitch,
+        roll: this.state.roll,
+      },
+      gamepads: pads,
+      webhid: this.webhid.getDebugInfo(),
+      stuckAxisWarning,
+      wizard: this.getBindWizardState(),
+    };
   }
 
   dispose() {
