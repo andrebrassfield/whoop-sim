@@ -92,7 +92,9 @@ let photoHudHidden = false;
 let accumulator = 0;
 let lastTime = performance.now();
 let pendingMapRaf = 0;
+let pendingLoadingClearTimer = 0;
 let mapLoadToken = 0;
+let suppressSettingsWorldApply = false;
 
 const elMapLoadingPill = document.getElementById('map-loading-pill');
 const elMapLoadingText = document.getElementById('map-loading-text');
@@ -109,6 +111,21 @@ function setMapLoadingBanner(mapName = '') {
   if (settingsUI) {
     settingsUI.setMapLoadingState(mapName);
   }
+}
+
+function syncHudAndRenderNow() {
+  hud.syncContextChips({
+    settings: settings.values,
+    race,
+    activeCourseName: activeCourse?.name || 'Official Course',
+  });
+  syncDroneVisuals(0, physics);
+  if (settingsUI?.open || paused) {
+    cameraRig.updateMenuOrbit(0, world.drone?.group);
+  } else if (!editor?.active && !photoMode && !replay.active) {
+    cameraRig.update(0, physics, world.drone?.group);
+  }
+  renderer.render(scene, cameraRig.camera);
 }
 
 function getEffectiveWind(mapDef, weatherMode) {
@@ -157,6 +174,125 @@ function loadMapSync(activeMap, droneId) {
     weatherMode === 'alternate' && activeMap.altWeather ? ` (${activeMap.altWeather.label})` : '';
   const cLabel = activeCourse.isCustom ? ` [${activeCourse.name}]` : '';
   race.notifyBanner(`${activeMap.name}${wLabel}${cLabel} loaded`, 1.8);
+  syncHudAndRenderNow();
+}
+
+function applyMapImmediate(mapId) {
+  const activeMap = getMapDef(mapId);
+  mapLoadToken += 1;
+  const token = mapLoadToken;
+  if (pendingMapRaf) {
+    cancelAnimationFrame(pendingMapRaf);
+    pendingMapRaf = 0;
+  }
+  if (pendingLoadingClearTimer) {
+    clearTimeout(pendingLoadingClearTimer);
+    pendingLoadingClearTimer = 0;
+  }
+
+  setMapLoadingBanner(activeMap.name);
+  suppressSettingsWorldApply = true;
+  try {
+    settings.set('mapId', activeMap.id);
+  } finally {
+    suppressSettingsWorldApply = false;
+  }
+
+  const vals = settings.values;
+  input.applySettings(vals);
+  physics.applySettings(vals);
+  cameraRig.applySettings(vals);
+  audio.configure({
+    droneId: vals.droneId,
+    volume: vals.audioVolume,
+    ambienceVolume: vals.ambienceVolume,
+    muted: vals.audioMuted,
+    ambienceType: activeMap.ambience,
+  });
+
+  loadMapSync(activeMap, vals.droneId);
+  if (settingsUI?.open) settingsUI.render();
+
+  pendingLoadingClearTimer = setTimeout(() => {
+    pendingLoadingClearTimer = 0;
+    if (token !== mapLoadToken) return;
+    setMapLoadingBanner('');
+    if (settingsUI?.open) settingsUI.render();
+  }, 160);
+}
+
+function applyWeatherImmediate(mode) {
+  const cleanMode = mode === 'alternate' ? 'alternate' : 'standard';
+  const activeMap = getMapDef(settings.get('mapId'));
+  mapLoadToken += 1;
+  const token = mapLoadToken;
+  if (pendingMapRaf) {
+    cancelAnimationFrame(pendingMapRaf);
+    pendingMapRaf = 0;
+  }
+  if (pendingLoadingClearTimer) {
+    clearTimeout(pendingLoadingClearTimer);
+    pendingLoadingClearTimer = 0;
+  }
+
+  const label =
+    cleanMode === 'alternate' && activeMap.altWeather
+      ? activeMap.altWeather.label
+      : `${activeMap.name} (Standard)`;
+  setMapLoadingBanner(label);
+
+  suppressSettingsWorldApply = true;
+  try {
+    settings.set('weatherMode', cleanMode);
+  } finally {
+    suppressSettingsWorldApply = false;
+  }
+
+  loadMapSync(activeMap, settings.get('droneId'));
+  if (settingsUI?.open) settingsUI.render();
+
+  pendingLoadingClearTimer = setTimeout(() => {
+    pendingLoadingClearTimer = 0;
+    if (token !== mapLoadToken) return;
+    setMapLoadingBanner('');
+    if (settingsUI?.open) settingsUI.render();
+  }, 160);
+}
+
+function applyDroneImmediate(droneId) {
+  const activeMap = getMapDef(settings.get('mapId'));
+  suppressSettingsWorldApply = true;
+  try {
+    settings.selectDroneClass(droneId);
+  } finally {
+    suppressSettingsWorldApply = false;
+  }
+
+  const vals = settings.values;
+  input.applySettings(vals);
+  physics.applySettings(vals);
+  cameraRig.applySettings(vals);
+  audio.configure({
+    droneId: vals.droneId,
+    volume: vals.audioVolume,
+    ambienceVolume: vals.ambienceVolume,
+    muted: vals.audioMuted,
+    ambienceType: activeMap.ambience,
+  });
+  world.setDroneClass(vals.droneId);
+  exitSpecialModes();
+  physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+  race.setContext({
+    mapId: activeMap.id,
+    droneId: vals.droneId,
+    courseId: activeCourse.courseId,
+    customMedals: activeCourse.isCustom ? activeCourse.medals : null,
+  });
+  ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
+  replay.clear();
+  input.resetKeyboardThrottle();
+  syncHudAndRenderNow();
+  if (settingsUI?.open) settingsUI.render();
 }
 
 function applyCourseForCurrentMap(courseId, { startRace = false } = {}) {
@@ -193,15 +329,19 @@ function scheduleImmediateMapLoad(activeMap, droneId) {
     cancelAnimationFrame(pendingMapRaf);
     pendingMapRaf = 0;
   }
+  if (pendingLoadingClearTimer) {
+    clearTimeout(pendingLoadingClearTimer);
+    pendingLoadingClearTimer = 0;
+  }
   setMapLoadingBanner(activeMap.name);
-  // Yield one animation frame so the loading state paints cleanly before geometry build
-  pendingMapRaf = requestAnimationFrame(() => {
-    pendingMapRaf = 0;
+  loadMapSync(activeMap, droneId);
+  if (settingsUI?.open) settingsUI.render();
+  pendingLoadingClearTimer = setTimeout(() => {
+    pendingLoadingClearTimer = 0;
     if (token !== mapLoadToken) return;
-    loadMapSync(activeMap, droneId);
     setMapLoadingBanner('');
-    if (settingsUI.open) settingsUI.render();
-  });
+    if (settingsUI?.open) settingsUI.render();
+  }, 160);
 }
 
 function getActiveSpawn(mapDef, courseObj = activeCourse) {
@@ -224,6 +364,7 @@ function exitSpecialModes() {
 }
 
 function applyAllSettings(changedKeys = null) {
+  if (suppressSettingsWorldApply) return;
   const vals = settings.values;
   const mapChanged = !changedKeys || changedKeys.includes('mapId');
   const weatherChanged = Boolean(changedKeys && changedKeys.includes('weatherMode'));
@@ -261,6 +402,7 @@ function applyAllSettings(changedKeys = null) {
     ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
     replay.clear();
     input.resetKeyboardThrottle();
+    syncHudAndRenderNow();
   }
 }
 
@@ -324,6 +466,16 @@ settingsUI = new SettingsUI({
   },
   onSelectCourse: (courseId) => {
     applyCourseForCurrentMap(courseId, { startRace: false });
+    syncHudAndRenderNow();
+  },
+  onApplyMap: (mapId) => {
+    applyMapImmediate(mapId);
+  },
+  onApplyWeather: (mode) => {
+    applyWeatherImmediate(mode);
+  },
+  onApplyDrone: (droneId) => {
+    applyDroneImmediate(droneId);
   },
 });
 
@@ -460,15 +612,13 @@ document.getElementById('hud-map')?.addEventListener('click', () => {
   audio.playUiClick();
   const idx = MAP_ORDER.indexOf(settings.get('mapId'));
   const next = MAP_ORDER[(idx + 1) % MAP_ORDER.length];
-  settings.set('mapId', next);
-  settingsUI.render();
+  applyMapImmediate(next);
 });
 document.getElementById('hud-drone')?.addEventListener('click', () => {
   audio.playUiClick();
   const idx = DRONE_CLASS_ORDER.indexOf(settings.get('droneId'));
   const next = DRONE_CLASS_ORDER[(idx + 1) % DRONE_CLASS_ORDER.length];
-  settings.selectDroneClass(next);
-  settingsUI.render();
+  applyDroneImmediate(next);
 });
 document.getElementById('hud-school-btn')?.addEventListener('click', () => {
   audio.playUiClick();
@@ -584,8 +734,11 @@ window.__WHOOP_SIM_STATE = () => ({
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
+  worldMapId: world.currentMapDef?.id || null,
   droneId: settings.get('droneId'),
+  worldDroneId: world.currentDroneId || null,
   weatherMode: settings.get('weatherMode'),
+  worldWeatherMode: world.currentWeatherMode || 'standard',
   windEnabled: settings.get('windEnabled'),
   motorLag: settings.get('motorLag'),
   ratesPreset: settings.get('ratesPreset'),
@@ -612,35 +765,13 @@ window.__WHOOP_SIM_STATE = () => ({
     ? [race.gates[0].center.x, race.gates[0].center.y, race.gates[0].center.z]
     : null,
   setMap: (id) => {
-    if (pendingMapRaf) {
-      cancelAnimationFrame(pendingMapRaf);
-      pendingMapRaf = 0;
-    }
-    mapLoadToken += 1;
-    settings.values.mapId = id;
-    settings._save();
-    const activeMap = getMapDef(id);
-    loadMapSync(activeMap, settings.get('droneId'));
-    setMapLoadingBanner('');
-    settingsUI.render();
-    renderer.render(scene, cameraRig.camera);
+    applyMapImmediate(id);
   },
   setWeather: (mode) => {
-    if (pendingMapRaf) {
-      cancelAnimationFrame(pendingMapRaf);
-      pendingMapRaf = 0;
-    }
-    mapLoadToken += 1;
-    settings.values.weatherMode = mode === 'alternate' ? 'alternate' : 'standard';
-    loadMapSync(getMapDef(settings.get('mapId')), settings.get('droneId'));
-    setMapLoadingBanner('');
-    settingsUI.render();
-    renderer.render(scene, cameraRig.camera);
+    applyWeatherImmediate(mode);
   },
   setDrone: (id) => {
-    settings.selectDroneClass(id);
-    settingsUI.render();
-    renderer.render(scene, cameraRig.camera);
+    applyDroneImmediate(id);
   },
   cycleCamera: () => {
     cameraRig.cycleMode(physics.position);

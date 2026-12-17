@@ -41,6 +41,9 @@ export class SettingsUI {
     onResetSchool,
     onOpenEditor,
     onSelectCourse,
+    onApplyMap,
+    onApplyWeather,
+    onApplyDrone,
   }) {
     this.settings = settings;
     this.input = input;
@@ -53,6 +56,9 @@ export class SettingsUI {
     this.onResetSchool = onResetSchool;
     this.onOpenEditor = onOpenEditor || null;
     this.onSelectCourse = onSelectCourse || null;
+    this.onApplyMap = onApplyMap || null;
+    this.onApplyWeather = onApplyWeather || null;
+    this.onApplyDrone = onApplyDrone || null;
 
     this.overlay = document.getElementById('settings-overlay');
     this.tabsEl = document.getElementById('settings-tabs');
@@ -1135,7 +1141,11 @@ export class SettingsUI {
       flyBtn.textContent = 'Fly';
       flyBtn.addEventListener('click', () => {
         this.audio?.playUiClick(true);
-        this.settings.set('mapId', row.mapId);
+        if (this.onApplyMap) {
+          this.onApplyMap(row.mapId);
+        } else {
+          this.settings.set('mapId', row.mapId);
+        }
         this.close();
       });
       tr.lastElementChild.appendChild(flyBtn);
@@ -1346,7 +1356,11 @@ export class SettingsUI {
     } else if (row.type === 'drone') {
       const idx = row.options.findIndex((o) => o.value === curr);
       const next = row.options[(idx + dir + row.options.length) % row.options.length];
-      this.settings.selectDroneClass(next.value);
+      if (this.onApplyDrone) {
+        this.onApplyDrone(next.value);
+      } else {
+        this.settings.selectDroneClass(next.value);
+      }
     } else if (row.type === 'ratesPreset') {
       const selectable = row.options.filter((o) => o.value !== 'custom');
       const idx = Math.max(0, selectable.findIndex((o) => o.value === curr));
@@ -1355,7 +1369,13 @@ export class SettingsUI {
     } else if (row.type === 'choice') {
       const idx = row.options.findIndex((o) => o.value === curr);
       const next = row.options[(idx + dir + row.options.length) % row.options.length];
-      this.settings.set(row.key, next.value);
+      if (row.key === 'mapId' && this.onApplyMap) {
+        this.onApplyMap(next.value);
+      } else if (row.key === 'weatherMode' && this.onApplyWeather) {
+        this.onApplyWeather(next.value);
+      } else {
+        this.settings.set(row.key, next.value);
+      }
     } else if (row.type === 'number') {
       const raw = curr + dir * row.step;
       const clamped = Math.max(row.min, Math.min(row.max, raw));

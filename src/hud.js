@@ -92,6 +92,57 @@ export class HudController {
     }
   }
 
+  // Immediate chip sync when Settings changes map, weather, or drone class while panel is open
+  syncContextChips({ settings, race, activeCourseName }) {
+    if (!settings) return;
+    const mapDef = getMapDef(settings.mapId);
+    const customMark = activeCourseName && activeCourseName !== 'Official Course' ? '*' : '';
+    const mapLabel =
+      settings.spawnMode === 'free'
+        ? `${mapDef.shortName}${customMark} FREE`
+        : `${mapDef.shortName}${customMark}`;
+    if (this.elMap) {
+      this._lastMap = mapLabel;
+      this.elMap.textContent = mapLabel;
+    }
+    if (this.elPauseMapBadge) {
+      this.elPauseMapBadge.textContent = customMark
+        ? `${mapDef.name.toUpperCase()} (${activeCourseName})`
+        : mapDef.name.toUpperCase();
+    }
+
+    const cls = getDroneClass(settings.droneId);
+    if (this.elDrone) {
+      this._lastDrone = cls.shortName;
+      this.elDrone.textContent = cls.shortName;
+    }
+    if (this.elHoverMark) {
+      this.elHoverMark.style.bottom = `${Math.round(cls.hoverThrottle * 100)}%`;
+    }
+
+    if (race && this.elGate) {
+      const gateLabel = `${race.nextGateIndex + 1} / ${race.gates.length}`;
+      this._lastGate = gateLabel;
+      this.elGate.textContent = gateLabel;
+    }
+    if (race && this.elLapBest) {
+      const bestLabel = formatLapTime(race.bestLapMs);
+      this._lastBest = bestLabel;
+      this.elLapBest.textContent = bestLabel;
+    }
+    if (race && this.elMedal) {
+      const medal = race.getBestMedal() || 'none';
+      this._lastMedal = medal;
+      if (medal === 'none') {
+        this.elMedal.hidden = true;
+      } else {
+        this.elMedal.hidden = false;
+        this.elMedal.textContent = medal.toUpperCase();
+        this.elMedal.className = `medal-badge ${medal}`;
+      }
+    }
+  }
+
   _drawStaticOverlay(dt, intensity) {
     if (!this.elStaticCanvas || !this.staticCtx || !this.staticImg) return;
     if (intensity <= 0.015) {
