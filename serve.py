@@ -44,6 +44,7 @@ class NoCacheStaticHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
+        self.send_header("Connection", "close")
         super().end_headers()
 
     def log_message(self, format_str, *args):
@@ -55,6 +56,7 @@ class NoCacheStaticHandler(http.server.SimpleHTTPRequestHandler):
 class ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
 
 def main():

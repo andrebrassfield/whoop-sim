@@ -34,7 +34,7 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
@@ -618,6 +618,7 @@ window.__WHOOP_SIM_STATE = () => ({
     }
     mapLoadToken += 1;
     settings.values.mapId = id;
+    settings._save();
     const activeMap = getMapDef(id);
     loadMapSync(activeMap, settings.get('droneId'));
     setMapLoadingBanner('');
