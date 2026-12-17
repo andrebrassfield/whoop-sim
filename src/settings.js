@@ -1,8 +1,10 @@
-// Persistent settings manager backed by localStorage (v3, migrating v2 values).
-// Defaults keep v1/v2 proven Whoop values while supporting per-class presets and v3 FX toggles.
+// Persistent settings manager backed by localStorage (v4, migrating v3/v2 values).
+// Defaults keep v1/v2/v3 proven Whoop values while supporting 5 drone classes, 8 maps,
+// outdoor alternate weather, wind toggle, motor lag, and Betaflight rates presets.
 
-import { DEFAULT_SETTINGS, DRONE_CLASSES, getDroneClass } from './config.js';
+import { DEFAULT_SETTINGS, DRONE_CLASSES, RATES_PRESETS, getDroneClass } from './config.js';
 
+const STORAGE_KEY_V4 = 'whoop_sim_v4_settings';
 const STORAGE_KEY_V3 = 'whoop_sim_v3_settings';
 const STORAGE_KEY_V2 = 'whoop_sim_v2_settings';
 
@@ -32,7 +34,9 @@ export class SettingsManager {
     const out = { ...DEFAULT_SETTINGS };
     try {
       const raw =
-        window.localStorage.getItem(STORAGE_KEY_V3) || window.localStorage.getItem(STORAGE_KEY_V2);
+        window.localStorage.getItem(STORAGE_KEY_V4) ||
+        window.localStorage.getItem(STORAGE_KEY_V3) ||
+        window.localStorage.getItem(STORAGE_KEY_V2);
       if (!raw) return out;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return out;
@@ -49,6 +53,15 @@ export class SettingsManager {
       if (parsed.weatherMode === 'standard' || parsed.weatherMode === 'alternate') {
         out.weatherMode = parsed.weatherMode;
       }
+      if (typeof parsed.windEnabled === 'boolean') {
+        out.windEnabled = parsed.windEnabled;
+      }
+      if (['off', 'subtle', 'realistic'].includes(parsed.motorLag)) {
+        out.motorLag = parsed.motorLag;
+      }
+      if (typeof parsed.ratesPreset === 'string' && RATES_PRESETS[parsed.ratesPreset]) {
+        out.ratesPreset = parsed.ratesPreset;
+      }
       if (typeof parsed.ghostEnabled === 'boolean') {
         out.ghostEnabled = parsed.ghostEnabled;
       }
@@ -59,7 +72,7 @@ export class SettingsManager {
         out.ghostMode = 'off';
       }
       if (Number.isFinite(parsed.pitchRollCenter)) {
-        out.pitchRollCenter = clamp(Math.round(parsed.pitchRollCenter), 80, 480);
+        out.pitchRollCenter = clamp(Math.round(parsed.pitchRollCenter), 40, 480);
       }
       if (Number.isFinite(parsed.pitchRollMax)) {
         out.pitchRollMax = clamp(Math.round(parsed.pitchRollMax), 240, 1200);
@@ -105,7 +118,7 @@ export class SettingsManager {
 
   _save() {
     try {
-      window.localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(this.values));
+      window.localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(this.values));
     } catch {
       // Ignore storage quota or private mode
     }
@@ -137,6 +150,40 @@ export class SettingsManager {
       this.values.ghostMode = value ? (this.values.ghostMode === 'off' ? 'both' : this.values.ghostMode) : 'off';
       changed.push('ghostMode');
     }
+    if (
+      key === 'pitchRollCenter' ||
+      key === 'pitchRollMax' ||
+      key === 'yawMax' ||
+      key === 'expo'
+    ) {
+      if (this.values.ratesPreset !== 'custom') {
+        this.values.ratesPreset = 'custom';
+        changed.push('ratesPreset');
+      }
+    }
+    this._save();
+    this._emit(changed);
+  }
+
+  selectRatesPreset(presetId) {
+    const preset = RATES_PRESETS[presetId];
+    if (!preset) return;
+    this.values.ratesPreset = preset.id;
+    const changed = ['ratesPreset'];
+    if (preset.id === 'class') {
+      const cls = getDroneClass(this.values.droneId);
+      this.values.pitchRollCenter = cls.rates.pitchRollCenter;
+      this.values.pitchRollMax = cls.rates.pitchRollMax;
+      this.values.yawMax = cls.rates.yawMax;
+      this.values.expo = cls.rates.pitchRollExpo;
+      changed.push('pitchRollCenter', 'pitchRollMax', 'yawMax', 'expo');
+    } else if (preset.rates) {
+      this.values.pitchRollCenter = preset.rates.pitchRollCenter;
+      this.values.pitchRollMax = preset.rates.pitchRollMax;
+      this.values.yawMax = preset.rates.yawMax;
+      this.values.expo = preset.rates.expo;
+      changed.push('pitchRollCenter', 'pitchRollMax', 'yawMax', 'expo');
+    }
     this._save();
     this._emit(changed);
   }
@@ -145,6 +192,7 @@ export class SettingsManager {
   selectDroneClass(droneId) {
     const cls = getDroneClass(droneId);
     this.values.droneId = cls.id;
+    this.values.ratesPreset = 'class';
     this.values.pitchRollCenter = cls.rates.pitchRollCenter;
     this.values.pitchRollMax = cls.rates.pitchRollMax;
     this.values.yawMax = cls.rates.yawMax;
@@ -154,6 +202,7 @@ export class SettingsManager {
     this._save();
     this._emit([
       'droneId',
+      'ratesPreset',
       'pitchRollCenter',
       'pitchRollMax',
       'yawMax',

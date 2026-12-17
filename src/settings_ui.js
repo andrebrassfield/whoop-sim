@@ -3,7 +3,12 @@
 //       Race & Ghosts (Friend Ghost Share Codes + Medals + Top-5 Leaderboard),
 //       FX & Audio.
 
-import { DRONE_CLASS_ORDER, DRONE_CLASSES } from './config.js';
+import {
+  DRONE_CLASS_ORDER,
+  DRONE_CLASSES,
+  RATES_PRESET_ORDER,
+  RATES_PRESETS,
+} from './config.js';
 import { MAP_ORDER, MAPS } from './maps.js';
 import { formatLapTime, getMedalTargets } from './race.js';
 
@@ -83,6 +88,30 @@ export class SettingsUI {
           },
         },
         {
+          key: 'windEnabled',
+          label: 'Wind & Gusts',
+          type: 'bool',
+          desc: () => 'Per-map outdoor wind gusts, altitude shear, and structural eddy turbulence.',
+        },
+        {
+          key: 'motorLag',
+          label: 'Motor Response Lag',
+          type: 'choice',
+          options: [
+            { value: 'off', label: 'Off (Instant)' },
+            { value: 'subtle', label: 'Subtle (15ms)' },
+            { value: 'realistic', label: 'Realistic (32ms)' },
+          ],
+          desc: () => 'Adds realistic brushless motor / prop spool inertia scaled by drone class.',
+        },
+        {
+          key: 'ratesPreset',
+          label: 'Rates Preset',
+          type: 'ratesPreset',
+          options: RATES_PRESET_ORDER.map((id) => ({ value: id, label: RATES_PRESETS[id].label })),
+          desc: (v) => RATES_PRESETS[v]?.desc || '',
+        },
+        {
           key: 'pitchRollMax',
           label: 'Pitch/Roll Max',
           type: 'number',
@@ -96,11 +125,11 @@ export class SettingsUI {
           key: 'pitchRollCenter',
           label: 'Center Rate',
           type: 'number',
-          min: 80,
+          min: 40,
           max: 480,
           step: 10,
           format: (v) => `${v} deg/s`,
-          desc: () => 'Stick sensitivity near center deflection (v1 Whoop default: 220).',
+          desc: () => 'Stick sensitivity near center deflection (Betaflight default: 70, Whoop: 220).',
         },
         {
           key: 'yawMax',
@@ -380,7 +409,12 @@ export class SettingsUI {
 
       el.addEventListener('click', () => {
         this.selectedIndex = index;
-        if (row.type === 'bool' || row.type === 'choice' || row.type === 'drone') {
+        if (
+          row.type === 'bool' ||
+          row.type === 'choice' ||
+          row.type === 'drone' ||
+          row.type === 'ratesPreset'
+        ) {
           this._stepRow(row, 1);
           this.render();
         } else if (row.type === 'action') {
@@ -1109,6 +1143,11 @@ export class SettingsUI {
       const idx = row.options.findIndex((o) => o.value === curr);
       const next = row.options[(idx + dir + row.options.length) % row.options.length];
       this.settings.selectDroneClass(next.value);
+    } else if (row.type === 'ratesPreset') {
+      const selectable = row.options.filter((o) => o.value !== 'custom');
+      const idx = Math.max(0, selectable.findIndex((o) => o.value === curr));
+      const next = selectable[(idx + dir + selectable.length) % selectable.length];
+      this.settings.selectRatesPreset(next.value);
     } else if (row.type === 'choice') {
       const idx = row.options.findIndex((o) => o.value === curr);
       const next = row.options[(idx + dir + row.options.length) % row.options.length];
@@ -1132,7 +1171,7 @@ export class SettingsUI {
       if (row.type === 'bool') {
         valEl.textContent = v ? 'ON' : 'OFF';
         valEl.classList.toggle('on', Boolean(v));
-      } else if (row.type === 'choice' || row.type === 'drone') {
+      } else if (row.type === 'choice' || row.type === 'drone' || row.type === 'ratesPreset') {
         const opt = row.options.find((o) => o.value === v);
         valEl.textContent = opt ? opt.label : String(v);
         valEl.classList.remove('on');

@@ -123,11 +123,29 @@ function buildDroneMesh(droneId, ghostTint = null) {
   canopy.position.set(0, 0.016, -0.004);
   group.add(canopy);
 
-  if (droneId === 'fiveinch') {
+  if (droneId === 'fiveinch' || droneId === 'seveninch') {
     const camBox = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.026, 0.024), frameMat);
     camBox.position.set(0, 0.034, -0.014);
     camBox.rotation.x = 0.45;
     group.add(camBox);
+  }
+  if (droneId === 'seveninch') {
+    // Rear GPS fin + long-range VTX mast
+    const gpsMast = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.028, 0.014), frameMat);
+    gpsMast.position.set(0, 0.022, 0.044);
+    const gpsCap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.008, 0.022), canopyMat);
+    gpsCap.position.set(0, 0.038, 0.044);
+    group.add(gpsMast, gpsCap);
+  }
+  if (droneId === 'cinelifter') {
+    // Heavy cinema camera box + matte hood + top LiPo pack
+    const cineBody = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.042, 0.048), frameMat);
+    cineBody.position.set(0, 0.038, -0.022);
+    const matteHood = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.03, 0.016), canopyMat);
+    matteHood.position.set(0, 0.04, -0.052);
+    const lipoBrick = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.022, 0.054), frameMat);
+    lipoBrick.position.set(0, 0.026, 0.028);
+    group.add(cineBody, matteHood, lipoBrick);
   }
 
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.016, 10), lensMat);
@@ -139,7 +157,14 @@ function buildDroneMesh(droneId, ghostTint = null) {
   tailLed.position.set(0, 0.008, 0.032);
   group.add(tailLed);
 
-  const armDist = droneId === 'whoop' ? 0.048 : 0.062;
+  const armDist =
+    droneId === 'whoop'
+      ? 0.048
+      : droneId === 'seveninch'
+        ? 0.074
+        : droneId === 'cinelifter'
+          ? 0.078
+          : 0.062;
   const offsets = [
     [-armDist, 0, -armDist],
     [armDist, 0, -armDist],
@@ -148,7 +173,14 @@ function buildDroneMesh(droneId, ghostTint = null) {
   ];
 
   const props = [];
-  const propLen = droneId === 'whoop' ? 0.052 : 0.072;
+  const propLen =
+    droneId === 'whoop'
+      ? 0.052
+      : droneId === 'seveninch'
+        ? 0.092
+        : droneId === 'cinelifter'
+          ? 0.088
+          : 0.072;
   const propGeo = new THREE.BoxGeometry(propLen, 0.0016, 0.0085);
 
   if (droneId === 'whoop') {
@@ -161,8 +193,9 @@ function buildDroneMesh(droneId, ghostTint = null) {
     }
   } else {
     const armLen = armDist * 2.82;
-    const armW = droneId === 'fiveinch' ? 0.014 : 0.009;
-    const armGeo = new THREE.BoxGeometry(armLen, 0.006, armW);
+    const armW =
+      droneId === 'cinelifter' ? 0.018 : droneId === 'seveninch' ? 0.015 : droneId === 'fiveinch' ? 0.014 : 0.009;
+    const armGeo = new THREE.BoxGeometry(armLen, droneId === 'cinelifter' ? 0.009 : 0.006, armW);
     const armA = new THREE.Mesh(armGeo, frameMat);
     armA.rotation.y = Math.PI * 0.25;
     const armB = new THREE.Mesh(armGeo, frameMat);
@@ -180,6 +213,18 @@ function buildDroneMesh(droneId, ghostTint = null) {
     prop.add(bladeA, bladeB);
     group.add(prop);
     props.push(prop);
+
+    // X8 CineLifter coaxial lower counter-rotating props
+    if (droneId === 'cinelifter') {
+      const lowerProp = new THREE.Group();
+      lowerProp.position.set(ox, oy - 0.01, oz);
+      const lbA = new THREE.Mesh(propGeo, propMat);
+      const lbB = new THREE.Mesh(propGeo, propMat);
+      lbB.rotation.y = Math.PI * 0.5;
+      lowerProp.add(lbA, lbB);
+      group.add(lowerProp);
+      props.push(lowerProp);
+    }
   }
 
   group.scale.setScalar(scale);

@@ -1,6 +1,7 @@
-// Central tunable configuration for Whoop Sim v3.
-// Preserves v1/v2 proven defaults for the 75mm Whoop class and adds battery sag
-// profiles, medal multipliers, and v3 feature defaults.
+// Central tunable configuration for Whoop Sim v4.
+// Preserves v1/v2/v3 proven defaults for the 75mm Whoop class and expands to 5 drone
+// classes (including 7-Inch Long Range and X8 CineLifter), Betaflight rates presets,
+// per-class throttle punch & spool profiles, wind toggle, and motor lag options.
 
 export const PHYSICS = {
   fixedDt: 1 / 120,
@@ -44,7 +45,7 @@ export const CAMERA = {
   photoFov: 65,
 };
 
-// Three selectable drone classes, each with real flight tuning, drag, tilt, battery, and audio character.
+// Five selectable drone classes, each with real flight tuning, punch, spool, drag, tilt, battery, and audio.
 export const DRONE_CLASSES = {
   whoop: {
     id: 'whoop',
@@ -61,6 +62,10 @@ export const DRONE_CLASSES = {
     linearDrag: 0.52,
     quadraticDrag: 0.24,
     rateResponseTau: 0.032,
+    spoolUpTau: 0.016,
+    spoolDownTau: 0.026,
+    punchGain: 0.1,
+    punchDecay: 4.5,
     angularDamping: 2.2,
     tumbleAngularDamping: 1.35,
     propwashStrength: 0.35,
@@ -131,6 +136,10 @@ export const DRONE_CLASSES = {
     linearDrag: 0.36,
     quadraticDrag: 0.145,
     rateResponseTau: 0.024,
+    spoolUpTau: 0.018,
+    spoolDownTau: 0.028,
+    punchGain: 0.18,
+    punchDecay: 4.2,
     angularDamping: 2.8,
     tumbleAngularDamping: 1.45,
     propwashStrength: 0.55,
@@ -201,6 +210,10 @@ export const DRONE_CLASSES = {
     linearDrag: 0.23,
     quadraticDrag: 0.088,
     rateResponseTau: 0.018,
+    spoolUpTau: 0.022,
+    spoolDownTau: 0.034,
+    punchGain: 0.28,
+    punchDecay: 3.8,
     angularDamping: 3.3,
     tumbleAngularDamping: 1.6,
     propwashStrength: 0.78,
@@ -255,9 +268,206 @@ export const DRONE_CLASSES = {
       scale: 1.72,
     },
   },
+
+  seveninch: {
+    id: 'seveninch',
+    name: '7-Inch Long Range',
+    shortName: '7-INCH LR',
+    summary: 'Low-drag cruiser (hover ~34%), long carry, sweeping flow, 6S Li-Ion endurance.',
+    mass: 0.92,
+    radius: 0.195,
+    hoverThrottle: 0.34,
+    medalTimeScale: 0.6,
+    // 0.34 -> 1.00 g, 1.00 -> 6.45 g with low quadratic drag for blistering straight-line carry
+    thrustLinear: 1.1336,
+    thrustQuadratic: 5.3164,
+    linearDrag: 0.165,
+    quadraticDrag: 0.056,
+    rateResponseTau: 0.028,
+    spoolUpTau: 0.028,
+    spoolDownTau: 0.044,
+    punchGain: 0.22,
+    punchDecay: 3.2,
+    angularDamping: 3.0,
+    tumbleAngularDamping: 1.55,
+    propwashStrength: 0.85,
+    crashFloorSpeed: 4.0,
+    tumbleSpeedThreshold: 2.5,
+    battery: {
+      cells: 6,
+      fullCellV: 4.2,
+      nominalCellV: 3.75,
+      lowCellV: 3.3,
+      emptyCellV: 3.05,
+      sagPerThrottleV: 0.48,
+      drainSeconds: 420,
+    },
+    rates: {
+      pitchRollCenter: 240,
+      pitchRollMax: 740,
+      pitchRollExpo: 0.32,
+      yawCenter: 180,
+      yawMax: 520,
+      yawExpo: 0.28,
+    },
+    angle: {
+      maxTiltDeg: 52,
+      expo: 0.2,
+      levelKp: 8.8,
+      maxCorrectionDegPerSec: 500,
+    },
+    camera: {
+      fpvFov: 118,
+      fpvUptiltDeg: 28,
+      fpvOffset: { x: 0, y: 0.056, z: -0.098 },
+      buzzAmpPos: 0.0021,
+      buzzAmpRot: 0.0058,
+      chaseDistance: 2.15,
+      chaseHeight: 0.7,
+    },
+    audio: {
+      baseHz: 64,
+      spanHz: 265,
+      harmMult: 1.92,
+      subMult: 0.5,
+      filterBaseHz: 245,
+      filterSpanHz: 420,
+      filterQ: 1.1,
+      waveA: 'sawtooth',
+      waveB: 'triangle',
+      gainScale: 1.15,
+    },
+    visual: {
+      accent: 0x38bdf8,
+      scale: 2.05,
+    },
+  },
+
+  cinelifter: {
+    id: 'cinelifter',
+    name: 'X8 CineLifter',
+    shortName: 'X8 CINE',
+    summary: 'Heavy coaxial X8 cinema rig (hover ~46%), weighted momentum, locked 108 deg lens, deep rotor thrum.',
+    mass: 2.15,
+    radius: 0.24,
+    hoverThrottle: 0.46,
+    medalTimeScale: 0.74,
+    // 0.46 -> 1.00 g, 1.00 -> 3.65 g: heavy, torque-rich, rock-steady tracking
+    thrustLinear: 0.9165,
+    thrustQuadratic: 2.7335,
+    linearDrag: 0.28,
+    quadraticDrag: 0.095,
+    rateResponseTau: 0.036,
+    spoolUpTau: 0.038,
+    spoolDownTau: 0.056,
+    punchGain: 0.16,
+    punchDecay: 2.5,
+    angularDamping: 3.6,
+    tumbleAngularDamping: 1.75,
+    propwashStrength: 0.62,
+    crashFloorSpeed: 3.2,
+    tumbleSpeedThreshold: 2.1,
+    battery: {
+      cells: 6,
+      fullCellV: 4.2,
+      nominalCellV: 3.8,
+      lowCellV: 3.45,
+      emptyCellV: 3.25,
+      sagPerThrottleV: 0.56,
+      drainSeconds: 310,
+    },
+    rates: {
+      pitchRollCenter: 150,
+      pitchRollMax: 520,
+      pitchRollExpo: 0.42,
+      yawCenter: 110,
+      yawMax: 360,
+      yawExpo: 0.36,
+    },
+    angle: {
+      maxTiltDeg: 42,
+      expo: 0.24,
+      levelKp: 7.8,
+      maxCorrectionDegPerSec: 390,
+    },
+    camera: {
+      fpvFov: 108,
+      fpvUptiltDeg: 18,
+      fpvOffset: { x: 0, y: 0.068, z: -0.115 },
+      buzzAmpPos: 0.0011,
+      buzzAmpRot: 0.0032,
+      chaseDistance: 2.45,
+      chaseHeight: 0.82,
+    },
+    audio: {
+      baseHz: 48,
+      spanHz: 195,
+      harmMult: 1.52,
+      subMult: 0.5,
+      filterBaseHz: 190,
+      filterSpanHz: 330,
+      filterQ: 0.95,
+      waveA: 'triangle',
+      waveB: 'sawtooth',
+      gainScale: 1.22,
+    },
+    visual: {
+      accent: 0xf97316,
+      scale: 2.38,
+    },
+  },
 };
 
-export const DRONE_CLASS_ORDER = ['whoop', 'toothpick', 'fiveinch'];
+export const DRONE_CLASS_ORDER = ['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter'];
+
+// Authentic Betaflight Actual Rates presets (including exact Betaflight 4.3-4.5 factory defaults: 70 / 670 / 0.00).
+export const RATES_PRESETS = {
+  class: {
+    id: 'class',
+    label: 'Class Default',
+    desc: 'Uses the selected drone class factory rate curve.',
+    rates: null,
+  },
+  betaflight: {
+    id: 'betaflight',
+    label: 'Betaflight Default (70/670)',
+    desc: 'Exact Betaflight 4.5 Actual Rates defaults: 70 deg/s center, 670 deg/s max, 0.00 expo.',
+    rates: { pitchRollCenter: 70, pitchRollMax: 670, yawMax: 670, expo: 0.0 },
+  },
+  'pro-race': {
+    id: 'pro-race',
+    label: 'Pro Race (120/540)',
+    desc: 'Tight locked-in racing Actual Rates with low center sensitivity and controlled max.',
+    rates: { pitchRollCenter: 120, pitchRollMax: 540, yawMax: 480, expo: 0.15 },
+  },
+  'pro-freestyle': {
+    id: 'pro-freestyle',
+    label: 'Pro Freestyle (200/840)',
+    desc: 'Snappy freestyle flips with smooth mid-stick carving and 0.35 expo.',
+    rates: { pitchRollCenter: 200, pitchRollMax: 840, yawMax: 680, expo: 0.35 },
+  },
+  cinematic: {
+    id: 'cinematic',
+    label: 'Cinematic Smooth (90/380)',
+    desc: 'Soft center sticks and gentle max rates for buttery proximity tracking shots.',
+    rates: { pitchRollCenter: 90, pitchRollMax: 380, yawMax: 300, expo: 0.45 },
+  },
+  custom: {
+    id: 'custom',
+    label: 'Custom',
+    desc: 'Manual rate tuning.',
+    rates: null,
+  },
+};
+
+export const RATES_PRESET_ORDER = [
+  'class',
+  'betaflight',
+  'pro-race',
+  'pro-freestyle',
+  'cinematic',
+  'custom',
+];
 
 export function getDroneClass(id) {
   return DRONE_CLASSES[id] || DRONE_CLASSES.whoop;
@@ -269,6 +479,9 @@ export const DEFAULT_SETTINGS = {
   droneId: 'whoop',
   spawnMode: 'race', // 'race' | 'free'
   weatherMode: 'standard', // 'standard' | 'alternate' (snow or storm on outdoor maps)
+  windEnabled: true,
+  motorLag: 'off', // 'off' | 'subtle' | 'realistic'
+  ratesPreset: 'class', // 'class' | 'betaflight' | 'pro-race' | 'pro-freestyle' | 'cinematic' | 'custom'
   ghostEnabled: true,
   ghostMode: 'both', // 'both' | 'pb' | 'friend' | 'off'
   pitchRollCenter: DRONE_CLASSES.whoop.rates.pitchRollCenter,

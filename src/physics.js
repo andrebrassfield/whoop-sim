@@ -1,7 +1,8 @@
-// Fixed-timestep multi-class FPV flight physics for Whoop Sim v3:
+// Fixed-timestep multi-class FPV flight physics for Whoop Sim v4:
 // Betaflight Actual Rates, Angle/Acro flight controllers, quadratic thrust/drag,
-// descent propwash, wind gusts, static + dynamic AABB collisions, crash/impact
-// signals, respawn-at-last-gate support, and cosmetic LiPo battery sag.
+// per-class throttle punch & optional motor response lag, descent & near-structure
+// propwash/turbulence, ground-effect cushion, toggleable per-map wind gusts,
+// static + dynamic AABB collisions, crash/impact signals, last-gate respawn, and battery sag.
 
 import * as THREE from 'three';
 import { PHYSICS, getDroneClass } from './config.js';
@@ -47,6 +48,13 @@ export class DronePhysics {
     this.angularVelocity = new THREE.Vector3();
 
     this.throttle = 0;
+    this.prevRawThrottle = 0;
+    this.punchBoost = 0;
+    this.punchPop = 0;
+    this.windEnabled = true;
+    this.motorLag = 'off'; // 'off' | 'subtle' | 'realistic'
+    this.propwashIntensity = 0;
+    this.nearStructureFactor = 0;
     this.grounded = true;
     this.tumbleTimer = 0;
     this.crashed = false;
@@ -114,6 +122,10 @@ export class DronePhysics {
     this.rateOverrides.pitchRollMax = settings.pitchRollMax;
     this.rateOverrides.yawMax = settings.yawMax;
     this.rateOverrides.expo = settings.expo;
+    this.windEnabled = settings.windEnabled !== false;
+    this.motorLag = ['off', 'subtle', 'realistic'].includes(settings.motorLag)
+      ? settings.motorLag
+      : 'off';
     if (prevId !== this.droneClass.id) {
       this._resetBattery();
     }
@@ -147,6 +159,11 @@ export class DronePhysics {
     this.quaternion.setFromAxisAngle(this._axisY, p.yaw || 0);
     this.angularVelocity.set(0, 0, 0);
     this.throttle = 0;
+    this.prevRawThrottle = 0;
+    this.punchBoost = 0;
+    this.punchPop = 0;
+    this.propwashIntensity = 0;
+    this.nearStructureFactor = 0;
     this.grounded = !p.isGateRespawn;
     this.tumbleTimer = 0;
     this.crashed = false;
@@ -211,7 +228,37 @@ export class DronePhysics {
     }
 
     const cls = this.droneClass;
-    this.throttle = this.crashed ? 0 : control.throttle;
+    const rawThrottle = this.crashed ? 0 : Math.max(0, Math.min(1, control.throttle));
+
+    // Optional ESC/motor spool lag + per-class throttle punch response
+    const rawDeltaRate = (rawThrottle - this.prevRawThrottle) / Math.max(1e-4, dt);
+    this.prevRawThrottle = rawThrottle;
+
+    if (this.motorLag === 'off' || this.crashed) {
+      this.throttle = rawThrottle;
+    } else {
+      const lagScale = this.motorLag === 'realistic' ? 1.25 : 0.6;
+      const tau =
+        (rawThrottle >= this.throttle ? cls.spoolUpTau || 0.02 : cls.spoolDownTau || 0.032) *
+        lagScale;
+      const alpha = 1 - Math.exp(-dt / Math.max(0.004, tau));
+      this.throttle += (rawThrottle - this.throttle) * alpha;
+    }
+
+    this.punchPop = 0;
+    if (
+      !this.crashed &&
+      rawDeltaRate > 2.2 &&
+      rawThrottle > cls.hoverThrottle + 0.1
+    ) {
+      const punchStrength = Math.min(1, (rawDeltaRate - 2.2) / 5.5) * Math.min(1, (rawThrottle - cls.hoverThrottle) * 2.2);
+      const gain = cls.punchGain || 0.15;
+      this.punchBoost = Math.min(gain, Math.max(this.punchBoost, punchStrength * gain));
+      if (punchStrength > 0.25) {
+        this.punchPop = punchStrength;
+      }
+    }
+    this.punchBoost = Math.max(0, this.punchBoost * Math.exp(-(cls.punchDecay || 3.6) * dt));
 
     // 1. Target body angular rates
     const yawCenter = Math.min(this.rateOverrides.yawMax * 0.45, cls.rates.yawCenter);
@@ -277,13 +324,14 @@ export class DronePhysics {
       this._targetRates.set(cmdPitch, targetYawRad, cmdRoll);
     }
 
-    // 2. Angular dynamics + descent propwash
+    // 2. Angular dynamics + descent/turn propwash + near-structure turbulence
     const authority = this.crashed ? 0 : this.tumbleTimer > 0 ? 0.18 : 1.0;
     const hoverGate = cls.hoverThrottle * 0.94;
     const groundYawAtten = this.grounded && this.throttle < hoverGate ? 0.15 : 1.0;
+    const lagRateBonus = this.motorLag === 'realistic' ? 0.008 : this.motorLag === 'subtle' ? 0.004 : 0;
 
     if (authority > 0) {
-      const blend = 1 - Math.exp((-dt * authority) / cls.rateResponseTau);
+      const blend = 1 - Math.exp((-dt * authority) / (cls.rateResponseTau + lagRateBonus));
       this.angularVelocity.x +=
         (this._targetRates.x * groundYawAtten - this.angularVelocity.x) * blend;
       this.angularVelocity.y +=
@@ -292,11 +340,68 @@ export class DronePhysics {
         (this._targetRates.z * groundYawAtten - this.angularVelocity.z) * blend;
     }
 
-    if (!this.grounded && !this.crashed && this.velocity.y < -2.2 && this.throttle > 0.15) {
-      const wash = Math.min(1, (-this.velocity.y - 2.2) * 0.22) * cls.propwashStrength;
-      this.angularVelocity.x += Math.sin(this.simTime * 37) * wash * dt * 8.0;
-      this.angularVelocity.z += Math.cos(this.simTime * 43) * wash * dt * 8.0;
+    // Measure proximity to walls/structures/ground for aerodynamic turbulence & ground effect (zero allocs)
+    const speedMag = this.velocity.length();
+    const angMag = this.angularVelocity.length();
+    let nearStruct = 0;
+    let groundClearance = Math.max(0, this.position.y - this.bounds.minY);
+    if (!this.grounded && !this.crashed) {
+      const probeR = 1.65;
+      const probeRSq = probeR * probeR;
+      const px = this.position.x;
+      const py = this.position.y;
+      const pz = this.position.z;
+      for (let i = 0; i < this.colliders.length; i += 1) {
+        const box = this.colliders[i];
+        const cx = Math.max(box.minX, Math.min(px, box.maxX));
+        const cy = Math.max(box.minY, Math.min(py, box.maxY));
+        const cz = Math.max(box.minZ, Math.min(pz, box.maxZ));
+        const dx = px - cx;
+        const dy = py - cy;
+        const dz = pz - cz;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq < probeRSq) {
+          const d = Math.sqrt(dSq);
+          const f = 1 - d / probeR;
+          if (f > nearStruct) nearStruct = f;
+          if (py >= box.maxY && dy < groundClearance) groundClearance = dy;
+        }
+      }
+      // Also account for proximity to ceiling/walls on enclosed maps
+      const wallDist = Math.min(
+        px - this.bounds.minX,
+        this.bounds.maxX - px,
+        pz - this.bounds.minZ,
+        this.bounds.maxZ - pz,
+        this.bounds.maxY - py
+      );
+      if (wallDist < probeR) {
+        nearStruct = Math.max(nearStruct, 1 - Math.max(0, wallDist) / probeR);
+      }
     }
+    this.nearStructureFactor = nearStruct;
+
+    let washTotal = 0;
+    if (!this.grounded && !this.crashed && this.throttle > 0.14) {
+      // Descent into own rotor wake
+      if (this.velocity.y < -1.8) {
+        washTotal += Math.min(1, (-this.velocity.y - 1.8) * 0.24);
+      }
+      // Sharp high-G cornering propwash
+      if (speedMag > 5.5 && angMag > 2.4) {
+        washTotal += Math.min(0.65, ((speedMag - 5.5) * 0.06) * ((angMag - 2.4) * 0.18));
+      }
+      // Near-structure aerodynamic vortex wash & turbulence when carving close to walls/columns
+      if (nearStruct > 0.05 && speedMag > 2.2) {
+        washTotal += nearStruct * Math.min(0.85, (speedMag - 2.2) * 0.11);
+      }
+      washTotal = Math.min(1.25, washTotal) * cls.propwashStrength;
+      if (washTotal > 0.01) {
+        this.angularVelocity.x += Math.sin(this.simTime * 37 + this.position.z) * washTotal * dt * 8.4;
+        this.angularVelocity.z += Math.cos(this.simTime * 43 + this.position.x) * washTotal * dt * 8.4;
+      }
+    }
+    this.propwashIntensity = Math.min(1, washTotal);
 
     const angDamp =
       this.tumbleTimer > 0 || this.crashed
@@ -311,22 +416,33 @@ export class DronePhysics {
       this.quaternion.multiply(this._qDelta).normalize();
     }
 
-    // 3. Linear forces: thrust, gravity, wind-relative drag
+    // 3. Linear forces: thrust (with class punch & subtle ground effect), gravity, wind-relative drag
     this._up.set(0, 1, 0).applyQuaternion(this.quaternion);
-    const thrustAccel = throttleToG(this.throttle, cls) * PHYSICS.gravity;
+    const groundZone = Math.max(0.65, cls.radius * 4.5);
+    const groundEffect =
+      !this.crashed && groundClearance < groundZone && this.throttle > 0.1
+        ? 1 + (1 - groundClearance / groundZone) * 0.09
+        : 1.0;
+    const thrustAccel =
+      throttleToG(this.throttle, cls) * (1 + this.punchBoost) * groundEffect * PHYSICS.gravity;
 
     this._windVec.set(0, 0, 0);
     this.currentWindStrength = 0;
-    if (this.wind && !this.grounded) {
-      const altFactor = Math.min(1.35, 0.45 + Math.max(0, this.position.y) * 0.08);
+    if (this.windEnabled && this.wind && !this.grounded) {
+      const altFactor = Math.min(1.4, 0.42 + Math.max(0, this.position.y) * 0.075);
+      const shelter = 1 - nearStruct * 0.45;
       const gust =
         1 +
         Math.sin(this.simTime * this.wind.gustFreq) * 0.55 +
-        Math.cos(this.simTime * this.wind.gustFreq * 2.13 + this.position.x * 0.08) * 0.35;
+        Math.cos(this.simTime * this.wind.gustFreq * 2.13 + this.position.x * 0.08) * 0.38;
+      const turb = (this.wind.turbulence || 0.35) * (0.4 + nearStruct * 0.9);
+      const eddyX = Math.sin(this.simTime * 3.1 + this.position.z * 0.24) * turb;
+      const eddyY = Math.cos(this.simTime * 2.7 + this.position.x * 0.21) * turb * 0.45;
+      const eddyZ = Math.sin(this.simTime * 3.6 + this.position.y * 0.31) * turb;
       this._windVec.set(
-        this.wind.base[0] * gust * altFactor,
-        (this.wind.base[1] || 0) * gust * altFactor,
-        this.wind.base[2] * gust * altFactor
+        (this.wind.base[0] * gust * altFactor + eddyX) * shelter,
+        ((this.wind.base[1] || 0) * gust * altFactor + eddyY) * shelter,
+        (this.wind.base[2] * gust * altFactor + eddyZ) * shelter
       );
       this.currentWindStrength = Math.min(1, this._windVec.length() / 5.5);
     }
@@ -336,6 +452,13 @@ export class DronePhysics {
 
     this._force.set(0, -PHYSICS.gravity, 0);
     this._force.addScaledVector(this._up, thrustAccel);
+
+    // Subtle lateral buffeting near structures at high speed
+    if (nearStruct > 0.12 && speedMag > 3.0) {
+      const buff = nearStruct * Math.min(1.2, speedMag * 0.08) * cls.propwashStrength;
+      this._force.x += Math.sin(this.simTime * 19.3 + this.position.y * 2.1) * buff;
+      this._force.z += Math.cos(this.simTime * 21.7 + this.position.x * 2.1) * buff;
+    }
 
     const dragFactor = cls.linearDrag + cls.quadraticDrag * airSpeed;
     this._force.addScaledVector(this._airVel, -dragFactor);
@@ -367,6 +490,7 @@ export class DronePhysics {
       respawnedAtGate: false,
       impactStrength: this._stepImpact,
       crashedNow: this._stepCrashedNow,
+      punchPop: this.punchPop,
     };
   }
 

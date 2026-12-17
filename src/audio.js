@@ -43,6 +43,7 @@ export class AudioEngine {
     this.droneClass = getDroneClass('whoop');
     this.initialized = false;
     this.stutterTimer = 0;
+    this.punchPopCooldown = 0;
   }
 
   configure({ droneId, volume, ambienceVolume, muted, ambienceType }) {
@@ -212,7 +213,16 @@ export class AudioEngine {
     this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
   }
 
-  update({ throttle, speed, angSpeed, windIntensity, paused, crashed, dt = 0.016 }) {
+  update({
+    throttle,
+    speed,
+    angSpeed,
+    windIntensity,
+    propwash = 0,
+    paused,
+    crashed,
+    dt = 0.016,
+  }) {
     if (!this.initialized || !this.ctx || !this.motorGain) return;
     const now = this.ctx.currentTime;
 
@@ -227,22 +237,28 @@ export class AudioEngine {
     if (this.stutterTimer > 0) {
       this.stutterTimer = Math.max(0, this.stutterTimer - dt);
     }
+    if (this.punchPopCooldown > 0) {
+      this.punchPopCooldown = Math.max(0, this.punchPopCooldown - dt);
+    }
 
     const a = this.droneClass.audio;
     const thr = crashed ? 0 : Math.max(0, Math.min(1, throttle));
     const rateLoad = Math.min(0.28, (angSpeed || 0) * 0.025);
-    const pitchDrive = thr + rateLoad * (0.25 + thr * 0.75);
+    const wash = Math.max(0, Math.min(1, propwash || 0));
+    const washFlutter = wash > 0.05 ? Math.sin(now * 62) * wash * 0.045 : 0;
+    const pitchDrive = thr + rateLoad * (0.25 + thr * 0.75) + washFlutter;
 
     const stutterChop =
       this.stutterTimer > 0 ? (Math.sin(now * 85) > 0 ? 1.0 : 0.12) : 1.0;
 
-    const baseHz = a.baseHz + pitchDrive * a.spanHz;
-    this.oscA.frequency.setTargetAtTime(baseHz, now, 0.025);
-    this.oscB.frequency.setTargetAtTime(baseHz * a.harmMult, now, 0.025);
-    this.oscSub.frequency.setTargetAtTime(baseHz * a.subMult, now, 0.03);
+    const baseHz = Math.max(30, a.baseHz + pitchDrive * a.spanHz);
+    this.oscA.frequency.setTargetAtTime(baseHz, now, 0.022);
+    this.oscB.frequency.setTargetAtTime(baseHz * a.harmMult, now, 0.022);
+    this.oscSub.frequency.setTargetAtTime(baseHz * a.subMult, now, 0.028);
 
-    const filterHz = a.filterBaseHz + pitchDrive * a.filterSpanHz;
-    this.motorFilter.frequency.setTargetAtTime(filterHz, now, 0.03);
+    const filterHz = a.filterBaseHz + pitchDrive * a.filterSpanHz + wash * 260;
+    this.motorFilter.frequency.setTargetAtTime(filterHz, now, 0.028);
+    this.motorFilter.Q.setTargetAtTime(a.filterQ + wash * 1.1, now, 0.05);
 
     const motorVol =
       (thr > 0.03 ? 0.018 + thr * 0.052 : 0.004) * a.gainScale * stutterChop;
@@ -280,6 +296,58 @@ export class AudioEngine {
 
   playUiClick(accent = false) {
     this.playTone(accent ? 920 : 680, 0.024, 0.026, 'triangle', 0);
+  }
+
+  // Visceral prop-bite pop / bark transient on sharp throttle punch-outs
+  playThrottlePunchPop(strength = 0.7) {
+    if (
+      !this.initialized ||
+      !this.ctx ||
+      !this.noiseBuffer ||
+      this.muted ||
+      this.ctx.state !== 'running' ||
+      this.punchPopCooldown > 0
+    ) {
+      return;
+    }
+    this.punchPopCooldown = 0.18;
+    const now = this.ctx.currentTime;
+    const a = this.droneClass.audio;
+    const amp = Math.max(0.2, Math.min(1, strength)) * (a.gainScale || 1.0);
+
+    // Resonant prop-bite air pop
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.6;
+    bp.frequency.setValueAtTime(a.filterBaseHz * 1.15, now);
+    bp.frequency.exponentialRampToValueAtTime(a.filterBaseHz * 2.4, now + 0.055);
+    bp.frequency.exponentialRampToValueAtTime(a.filterBaseHz * 0.9, now + 0.13);
+
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.085 * amp, now + 0.012);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.15);
+
+    // Short motor-torque bark chirp
+    const bark = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    bark.type = a.waveA || 'sawtooth';
+    bark.frequency.setValueAtTime(a.baseHz * 1.35, now);
+    bark.frequency.exponentialRampToValueAtTime(a.baseHz * 2.65, now + 0.075);
+    bg.gain.setValueAtTime(0.0001, now);
+    bg.gain.linearRampToValueAtTime(0.036 * amp, now + 0.01);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+    bark.connect(bg);
+    bg.connect(this.masterGain);
+    bark.start(now);
+    bark.stop(now + 0.11);
   }
 
   playGateWhoosh() {

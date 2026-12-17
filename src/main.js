@@ -308,8 +308,11 @@ function syncDroneVisuals(dt, poseSource) {
     world.drone.tailLedMat.color.setHex(physics.mode === 'angle' ? 0x2ee6c5 : 0xf59e42);
 
     const spinSpeed = 16 + (poseSource.throttle || 0) * 105;
+    const isCoax = world.drone.props.length === 8;
     for (let i = 0; i < world.drone.props.length; i += 1) {
-      const dir = i === 0 || i === 3 ? 1 : -1;
+      const idx = isCoax ? i >> 1 : i;
+      const baseDir = idx === 0 || idx === 3 ? 1 : -1;
+      const dir = isCoax && i % 2 === 1 ? -baseDir : baseDir;
       world.drone.props[i].rotation.y += dir * spinSpeed * dt;
     }
   }
@@ -596,6 +599,10 @@ function animate(now) {
         race.getRespawnPose(fallback, bounds)
       );
 
+      if (result.punchPop > 0.25) {
+        audio.playThrottlePunchPop(result.punchPop);
+      }
+
       if (result.impactStrength > 0.25 && settings.get('crashFxEnabled')) {
         cameraRig.addTrauma(result.crashedNow ? 0.95 : result.impactStrength * 0.55);
         hud.triggerStaticBurst(result.crashedNow ? 0.92 : result.impactStrength * 0.42);
@@ -674,6 +681,7 @@ function animate(now) {
       speed: physics.velocity.length(),
       angSpeed: physics.angularVelocity.length(),
       windIntensity: physics.currentWindStrength,
+      propwash: physics.propwashIntensity,
       paused: false,
       crashed: physics.crashed,
       dt: frameDt,
