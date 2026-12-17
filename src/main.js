@@ -1079,5 +1079,5 @@ function animate(now) {
   renderer.render(scene, cameraRig.camera);
 }
 
-syncDroneVisuals(0, physics);
+syncHudAndRenderNow();
 requestAnimationFrame(animate);
