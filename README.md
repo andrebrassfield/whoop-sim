@@ -2,6 +2,10 @@
 
 Local, offline browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
+## Play It Now (No Download)
+
+Open **https://andrebrassfield.github.io/whoop-sim/** in Chrome or Edge and fly. Nothing to install. Chrome/Edge over HTTPS also enables the DJI WebHID controller path. Every push to `main` updates the live site automatically.
+
 ## Friend Quickstart (60 Seconds)
 
 1. Clone this repository to your Mac and enter the folder:
