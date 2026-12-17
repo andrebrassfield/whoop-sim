@@ -87,7 +87,7 @@ No installs, no admin rights, and no build step required.
 3. **Power-on-after-plug-in gotcha**: Connect the USB-C data cable between your Mac and the controller, then **power on the controller** (short press, then press and hold the power button until the battery LEDs chime on). Plugging in while off without powering on leaves the remote in charge-only mode.
 4. **Throttle spring note**: Out of the box, RC2/RC3 throttle sticks can be spring-centered for Normal/Sport mode. For true manual Acro flying, loosen the rear throttle centering screw (`F1`/`F2`) with the included hex key, or toggle **Throttle: Centering / Non-Centering** in Settings.
 
-### Calibrating in Whoop Sim v3
+### Calibrating in Whoop Sim
 1. Open **Settings** (`O`, `Tab`, or click `SETTINGS`) and open the **Controller** tab.
 2. Check **Live Controller Debug** at the bottom of the tab and move both sticks:
    - **Firefox / Safari / working Gamepad API**: You will see axes moving smoothly between `-1.000` and `+1.000`.
