@@ -21,6 +21,10 @@
 
   <div id="fpv-reticle" aria-hidden="true"></div>
   <div id="hud-banner" role="status" aria-live="polite"></div>
+  <div id="map-loading-pill" role="status" aria-live="polite" hidden>
+    <span class="loading-dot"></span>
+    <span id="map-loading-text">Loading map...</span>
+  </div>
 
   <div id="hud">
     <div class="hud-row top">
@@ -181,6 +185,7 @@
       </div>
       <div id="settings-tabs" class="settings-tabs" role="tablist"></div>
       <div id="settings-body" class="settings-body">
+        <div id="settings-top-preview" class="settings-top-preview" hidden></div>
         <div id="settings-list" class="settings-list"></div>
         <div id="settings-custom" class="settings-custom"></div>
       </div>

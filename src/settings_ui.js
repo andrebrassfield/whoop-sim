@@ -26,6 +26,7 @@ export class SettingsUI {
 
     this.overlay = document.getElementById('settings-overlay');
     this.tabsEl = document.getElementById('settings-tabs');
+    this.topPreviewEl = document.getElementById('settings-top-preview');
     this.listEl = document.getElementById('settings-list');
     this.customEl = document.getElementById('settings-custom');
     this.descEl = document.getElementById('settings-desc');
@@ -37,6 +38,7 @@ export class SettingsUI {
     this.ghostStatusMsg = '';
     this.ghostPilotTag = 'PILOT';
     this.webhidStatusMsg = '';
+    this.mapLoadingName = '';
     this._debugTick = 0;
 
     this.tabRows = {
@@ -380,14 +382,188 @@ export class SettingsUI {
   }
 
   _buildCustomPanel() {
+    if (this.topPreviewEl) {
+      this.topPreviewEl.innerHTML = '';
+      this.topPreviewEl.hidden = true;
+    }
     if (!this.customEl) return;
     this.customEl.innerHTML = '';
     const tabId = TABS[this.activeTab]?.id;
-    if (tabId === 'controller') {
+    if (tabId === 'flight') {
+      this._renderFlightMapPreview();
+    } else if (tabId === 'controller') {
       this._renderControllerCustomPanel();
     } else if (tabId === 'race') {
       this._renderRaceCustomPanel();
     }
+  }
+
+  setMapLoadingState(mapName = '') {
+    this.mapLoadingName = mapName;
+    if (this.open && TABS[this.activeTab]?.id === 'flight') {
+      this._renderFlightMapPreview();
+    }
+  }
+
+  _drawMapSchematic(canvas, mapDef) {
+    if (!canvas || !mapDef) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const b = mapDef.bounds;
+    const spanX = Math.max(1, b.maxX - b.minX);
+    const spanZ = Math.max(1, b.maxZ - b.minZ);
+    const pad = 10;
+    const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
+    const offX = (w - spanX * scale) * 0.5;
+    const offZ = (h - spanZ * scale) * 0.5;
+
+    const toX = (x) => offX + (x - b.minX) * scale;
+    const toY = (z) => offZ + (z - b.minZ) * scale;
+
+    const bgHex = `#${(mapDef.atmosphere?.bg ?? 0x0a0f18).toString(16).padStart(6, '0')}`;
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle map boundary frame
+    ctx.strokeStyle = 'rgba(164, 184, 212, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(toX(b.minX), toY(b.minZ), spanX * scale, spanZ * scale);
+
+    // Static obstacles (shaded top-down footprint)
+    for (let i = 0; i < mapDef.solids.length; i += 1) {
+      const s = mapDef.solids[i];
+      if (!s.center || !s.size) continue;
+      if (s.center[1] > (b.maxY || 16) * 0.85) continue;
+      const pal = mapDef.palette?.[s.group];
+      const hex = pal?.emissive
+        ? `#${pal.color.toString(16).padStart(6, '0')}`
+        : 'rgba(148, 172, 206, 0.28)';
+      ctx.fillStyle = hex;
+      const sx = Math.max(1.5, s.size[0] * scale);
+      const sz = Math.max(1.5, s.size[2] * scale);
+      ctx.fillRect(toX(s.center[0]) - sx * 0.5, toY(s.center[2]) - sz * 0.5, sx, sz);
+    }
+
+    // Course dashed path
+    const gates = mapDef.gates || [];
+    if (gates.length > 1) {
+      ctx.strokeStyle = 'rgba(46, 230, 197, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      for (let i = 0; i < gates.length; i += 1) {
+        const gx = toX(gates[i].pos[0]);
+        const gy = toY(gates[i].pos[2]);
+        if (i === 0) ctx.moveTo(gx, gy);
+        else ctx.lineTo(gx, gy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Gate dots
+    for (let i = 0; i < gates.length; i += 1) {
+      const gx = toX(gates[i].pos[0]);
+      const gy = toY(gates[i].pos[2]);
+      ctx.fillStyle = i === 0 ? '#2ee6c5' : i === 1 ? '#f59e42' : '#d6e6ff';
+      ctx.beginPath();
+      ctx.arc(gx, gy, i === 0 ? 3.2 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Launch pad + free spawn markers
+    if (mapDef.launchPad) {
+      ctx.strokeStyle = '#2ee6c5';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(toX(mapDef.launchPad.x), toY(mapDef.launchPad.z), 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (mapDef.freeSpawn) {
+      ctx.strokeStyle = '#f59e42';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(toX(mapDef.freeSpawn.x), toY(mapDef.freeSpawn.z), 3.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  _renderFlightMapPreview() {
+    const host = this.topPreviewEl || this.customEl;
+    if (!host) return;
+    host.innerHTML = '';
+    host.hidden = false;
+    const mapId = this.settings.get('mapId');
+    const droneId = this.settings.get('droneId');
+    const mapDef = MAPS[mapId];
+    if (!mapDef) return;
+
+    const card = document.createElement('div');
+    card.className = 'map-preview-card';
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'map-preview-canvas';
+    canvas.width = 210;
+    canvas.height = 112;
+    this._drawMapSchematic(canvas, mapDef);
+
+    const info = document.createElement('div');
+    info.className = 'map-preview-info';
+
+    const head = document.createElement('div');
+    head.className = 'map-preview-head';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'map-preview-name';
+    nameEl.textContent = `${mapDef.name} (${MAP_ORDER.indexOf(mapId) + 1}/${MAP_ORDER.length})`;
+
+    const statusEl = document.createElement('span');
+    const isLoading = Boolean(this.mapLoadingName);
+    statusEl.className = `map-preview-status${isLoading ? ' loading' : ''}`;
+    statusEl.textContent = isLoading ? 'LOADING...' : 'LIVE NOW';
+    head.append(nameEl, statusEl);
+
+    const sub = document.createElement('div');
+    sub.className = 'map-preview-sub';
+    sub.textContent = mapDef.subtitle;
+
+    const tags = document.createElement('div');
+    tags.className = 'map-preview-tags';
+    const targets = getMedalTargets(mapId, droneId);
+    const tagList = [
+      { label: mapDef.openCeiling ? 'OUTDOOR' : 'INDOOR', accent: true },
+      { label: `${mapDef.gates.length} GATES`, accent: false },
+      { label: mapDef.wind ? 'WIND' : 'CALM', accent: false },
+      { label: `GOLD ${formatLapTime(targets.gold)}`, accent: false },
+    ];
+    const bestMedal = this.race?.getBestMedal(mapId, droneId);
+    if (bestMedal) {
+      tagList.push({ label: `BEST ${bestMedal.toUpperCase()}`, accent: true });
+    }
+    for (const t of tagList) {
+      const span = document.createElement('span');
+      span.className = `map-tag${t.accent ? ' accent' : ''}`;
+      span.textContent = t.label;
+      tags.appendChild(span);
+    }
+
+    const swatch = document.createElement('div');
+    swatch.className = 'map-swatch-bar';
+    const colors = [
+      mapDef.atmosphere?.bg ?? 0x101826,
+      ...(mapDef.gateColors || [0x2ee6c5, 0xf59e42]).slice(0, 3),
+    ];
+    for (const hex of colors) {
+      const bar = document.createElement('span');
+      bar.style.background = `#${hex.toString(16).padStart(6, '0')}`;
+      swatch.appendChild(bar);
+    }
+
+    info.append(head, sub, tags, swatch);
+    card.append(canvas, info);
+    host.appendChild(card);
   }
 
   _renderControllerCustomPanel() {
@@ -945,6 +1121,9 @@ export class SettingsUI {
     });
 
     this._updateSelectionVisuals(false);
+    if (this.open && TABS[this.activeTab]?.id === 'flight') {
+      this._renderFlightMapPreview();
+    }
   }
 
   _updateSelectionVisuals(scrollIntoView = false) {

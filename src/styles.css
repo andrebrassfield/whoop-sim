@@ -445,6 +445,53 @@ body {
   border-color: rgba(240, 101, 101, 0.5);
 }
 
+/* Visible map loading indicator (always above Settings and HUD) */
+#map-loading-pill {
+  position: fixed;
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(11, 17, 28, 0.96);
+  border: 1px solid rgba(46, 230, 197, 0.65);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  color: var(--cyan);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  z-index: 40;
+  pointer-events: none;
+}
+
+#map-loading-pill[hidden] {
+  display: none;
+}
+
+.loading-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+  animation: loadingPulse 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes loadingPulse {
+  from {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
 /* Bottom left: throttle bar + speed */
 .throttle-box {
   display: flex;
@@ -610,8 +657,8 @@ body {
 #settings-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(7, 10, 16, 0.56);
-  backdrop-filter: blur(4px);
+  background: rgba(7, 10, 16, 0.36);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -747,6 +794,10 @@ body {
   overflow-y: auto;
   padding-right: 4px;
   flex: 1;
+}
+
+.settings-top-preview[hidden] {
+  display: none;
 }
 
 .settings-list {
@@ -1000,6 +1051,106 @@ body {
   color: var(--muted);
   padding-top: 8px;
   border-top: 1px solid var(--border);
+}
+
+/* Map picker live preview card inside Settings -> Flight */
+.map-preview-card {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(9, 13, 21, 0.78);
+  border: 1px solid rgba(46, 230, 197, 0.28);
+}
+
+.map-preview-canvas {
+  width: 210px;
+  height: 112px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: #0a0f18;
+  display: block;
+}
+
+.map-preview-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.map-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-preview-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.04em;
+}
+
+.map-preview-status {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: rgba(46, 230, 197, 0.14);
+  border: 1px solid rgba(46, 230, 197, 0.45);
+  color: var(--cyan);
+}
+
+.map-preview-status.loading {
+  background: rgba(245, 158, 66, 0.16);
+  border-color: rgba(245, 158, 66, 0.55);
+  color: var(--amber);
+}
+
+.map-preview-sub {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.map-preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.map-tag {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(164, 184, 212, 0.2);
+  color: var(--text);
+}
+
+.map-tag.accent {
+  border-color: rgba(46, 230, 197, 0.4);
+  color: var(--cyan);
+}
+
+.map-swatch-bar {
+  display: flex;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  gap: 2px;
+}
+
+.map-swatch-bar span {
+  flex: 1;
 }
 
 #file-protocol-notice {

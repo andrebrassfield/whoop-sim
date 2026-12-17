@@ -75,6 +75,62 @@ let photoMode = false;
 let photoHudHidden = false;
 let accumulator = 0;
 let lastTime = performance.now();
+let pendingMapRaf = 0;
+let mapLoadToken = 0;
+
+const elMapLoadingPill = document.getElementById('map-loading-pill');
+const elMapLoadingText = document.getElementById('map-loading-text');
+let settingsUI = null;
+
+function setMapLoadingBanner(mapName = '') {
+  if (elMapLoadingPill) {
+    elMapLoadingPill.hidden = !mapName;
+  }
+  if (elMapLoadingText && mapName) {
+    elMapLoadingText.textContent = `Loading ${mapName}...`;
+  }
+  if (settingsUI) {
+    settingsUI.setMapLoadingState(mapName);
+  }
+}
+
+function loadMapSync(activeMap, droneId) {
+  exitSpecialModes();
+  const built = world.loadMap(activeMap);
+  cameraRig.setMap(activeMap);
+  cameraRig.menuOrbitAngle = 0.45;
+  physics.setWorld({
+    colliders: built.colliders,
+    dynamicColliders: built.dynamicColliders,
+    bounds: activeMap.bounds,
+    spawn: getActiveSpawn(activeMap),
+    wind: activeMap.wind,
+  });
+  race.setContext({ gates: built.gates, mapId: activeMap.id, droneId });
+  ghost.setContext(activeMap.id, droneId);
+  replay.clear();
+  input.resetKeyboardThrottle();
+  world.updateGateHighlights(race.nextGateIndex, 0);
+  race.notifyBanner(`${activeMap.name} loaded`, 1.8);
+}
+
+function scheduleImmediateMapLoad(activeMap, droneId) {
+  mapLoadToken += 1;
+  const token = mapLoadToken;
+  if (pendingMapRaf) {
+    cancelAnimationFrame(pendingMapRaf);
+    pendingMapRaf = 0;
+  }
+  setMapLoadingBanner(activeMap.name);
+  // Yield one animation frame so the loading state paints cleanly before geometry build
+  pendingMapRaf = requestAnimationFrame(() => {
+    pendingMapRaf = 0;
+    if (token !== mapLoadToken) return;
+    loadMapSync(activeMap, droneId);
+    setMapLoadingBanner('');
+    if (settingsUI.open) settingsUI.render();
+  });
+}
 
 function getActiveSpawn(mapDef) {
   return settings.get('spawnMode') === 'free' ? mapDef.freeSpawn : mapDef.launchPad;
@@ -114,21 +170,7 @@ function applyAllSettings(changedKeys = null) {
   }
 
   if (mapChanged) {
-    exitSpecialModes();
-    const built = world.loadMap(activeMap);
-    cameraRig.setMap(activeMap);
-    physics.setWorld({
-      colliders: built.colliders,
-      dynamicColliders: built.dynamicColliders,
-      bounds: activeMap.bounds,
-      spawn: getActiveSpawn(activeMap),
-      wind: activeMap.wind,
-    });
-    race.setContext({ gates: built.gates, mapId: activeMap.id, droneId: vals.droneId });
-    ghost.setContext(activeMap.id, vals.droneId);
-    replay.clear();
-    input.resetKeyboardThrottle();
-    race.notifyBanner(`${activeMap.name} loaded`, 1.8);
+    scheduleImmediateMapLoad(activeMap, vals.droneId);
   } else if (droneChanged || spawnChanged) {
     exitSpecialModes();
     physics.setSpawn(getActiveSpawn(activeMap));
@@ -139,7 +181,7 @@ function applyAllSettings(changedKeys = null) {
   }
 }
 
-const settingsUI = new SettingsUI({
+settingsUI = new SettingsUI({
   settings,
   input,
   race,
@@ -401,7 +443,15 @@ window.__WHOOP_SIM_STATE = () => ({
   batteryV: physics.batteryTotalV,
   webhidSupported: input.webhid.supported,
   setMap: (id) => {
-    settings.set('mapId', id);
+    if (pendingMapRaf) {
+      cancelAnimationFrame(pendingMapRaf);
+      pendingMapRaf = 0;
+    }
+    mapLoadToken += 1;
+    settings.values.mapId = id;
+    const activeMap = getMapDef(id);
+    loadMapSync(activeMap, settings.get('droneId'));
+    setMapLoadingBanner('');
     settingsUI.render();
     renderer.render(scene, cameraRig.camera);
   },

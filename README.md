@@ -14,6 +14,7 @@ Local, offline browser FPV and tinywhoop simulator for macOS (Chrome, Edge, Safa
    ```sh
    ./play.sh
    ```
+   **First load after pulling a new version:** do one hard refresh (`Cmd+Shift+R` on macOS or `Ctrl+F5` on Windows) to clear any previously cached modules; the bundled `serve.py` / `serve.ps1` server sends `Cache-Control: no-store` on every response to keep every load fresh after that.
 4. Your browser opens straight into **Neon Bando** in FPV with the **75mm Whoop** in **ANGLE** mode. Wiggle a stick or press a button to activate the controller (the top-left chip switches from `Keyboard` to your controller name with a cyan dot).
 5. Push the left stick up past the hover tick (55% for Whoop) and fly through glowing cyan Gate 1.
 
