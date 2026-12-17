@@ -1,14 +1,16 @@
 // Directed gate-pass detection, lap counter, per-checkpoint split deltas,
-// Bronze/Silver/Gold medals per map & drone class, persisted Top-5 local leaderboard,
-// and last-passed-gate respawn pose calculation for Whoop Sim v3.
+// Bronze/Silver/Gold medals per map, custom course & drone class, persisted Top-5
+// local leaderboard, career lap stats, and last-passed-gate respawn pose for Whoop Sim v4.
 
 import * as THREE from 'three';
-import { getDroneClass } from './config.js';
-import { getMapDef } from './maps.js';
+import { DRONE_CLASS_ORDER, getDroneClass } from './config.js';
+import { MAP_ORDER, getMapDef } from './maps.js';
 
 const RECORDS_STORAGE_KEY_V3 = 'whoop_sim_v3_records';
 const RECORDS_STORAGE_KEY_V2 = 'whoop_sim_v2_records';
+const CAREER_STORAGE_KEY_V4 = 'whoop_sim_v4_career';
 const MAX_LEADERBOARD = 5;
+const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
 
 export function formatLapTime(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return '--:--.--';
@@ -26,11 +28,11 @@ export function formatSplitDelta(deltaMs) {
   return `${sign}${absSec.toFixed(2)}s`;
 }
 
-export function getMedalTargets(mapId, droneId) {
+export function getMedalTargets(mapId, droneId, customBaseMedals = null) {
   const map = getMapDef(mapId);
   const cls = getDroneClass(droneId);
   const scale = cls.medalTimeScale || 1.0;
-  const base = map.medals || { gold: 40000, silver: 52000, bronze: 68000 };
+  const base = customBaseMedals || map.medals || { gold: 40000, silver: 52000, bronze: 68000 };
   return {
     gold: Math.round(base.gold * scale),
     silver: Math.round(base.silver * scale),
@@ -38,9 +40,9 @@ export function getMedalTargets(mapId, droneId) {
   };
 }
 
-export function evaluateMedal(lapMs, mapId, droneId) {
+export function evaluateMedal(lapMs, mapId, droneId, customBaseMedals = null) {
   if (!Number.isFinite(lapMs) || lapMs <= 0) return null;
-  const t = getMedalTargets(mapId, droneId);
+  const t = getMedalTargets(mapId, droneId, customBaseMedals);
   if (lapMs <= t.gold) return 'gold';
   if (lapMs <= t.silver) return 'silver';
   if (lapMs <= t.bronze) return 'bronze';
@@ -50,9 +52,12 @@ export function evaluateMedal(lapMs, mapId, droneId) {
 export class RaceManager {
   constructor(gates = [], mapId = 'neon-bando', droneId = 'whoop', { onHighlight, onPulse } = {}) {
     this.records = this._loadAllRecords();
+    this.career = this._loadCareer();
     this.gates = gates;
     this.mapId = mapId;
     this.droneId = droneId;
+    this.courseId = 'official';
+    this.customMedals = null;
     this.onHighlight = onHighlight || null;
     this.onPulse = onPulse || null;
 
@@ -84,8 +89,49 @@ export class RaceManager {
     this._notifyHighlight();
   }
 
-  _recordKey(mapId = this.mapId, droneId = this.droneId) {
-    return `${mapId}__${droneId}`;
+  _recordKey(mapId = this.mapId, droneId = this.droneId, courseId = this.courseId) {
+    if (!courseId || courseId === 'official') {
+      return `${mapId}__${droneId}`;
+    }
+    return `${mapId}__${courseId}__${droneId}`;
+  }
+
+  _loadCareer() {
+    const base = { totalLaps: 0, lapsByMap: {} };
+    try {
+      const raw = window.localStorage.getItem(CAREER_STORAGE_KEY_V4);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          base.totalLaps = Number.isFinite(parsed.totalLaps) ? parsed.totalLaps : 0;
+          if (parsed.lapsByMap && typeof parsed.lapsByMap === 'object') {
+            base.lapsByMap = { ...parsed.lapsByMap };
+          }
+          return base;
+        }
+      }
+      let sum = 0;
+      for (const [key, rec] of Object.entries(this.records)) {
+        const mapId = key.split('__')[0];
+        const count = Array.isArray(rec?.leaderboard) ? rec.leaderboard.length : rec?.bestLapMs ? 1 : 0;
+        if (count > 0) {
+          sum += count;
+          base.lapsByMap[mapId] = (base.lapsByMap[mapId] || 0) + count;
+        }
+      }
+      base.totalLaps = sum;
+    } catch {
+      // Ignore storage errors
+    }
+    return base;
+  }
+
+  _saveCareer() {
+    try {
+      window.localStorage.setItem(CAREER_STORAGE_KEY_V4, JSON.stringify(this.career));
+    } catch {
+      // Ignore quota errors
+    }
   }
 
   _loadAllRecords() {
@@ -142,16 +188,80 @@ export class RaceManager {
     }
   }
 
-  getLeaderboard(mapId = this.mapId, droneId = this.droneId) {
-    const rec = this.records[this._recordKey(mapId, droneId)];
+  getLeaderboard(mapId = this.mapId, droneId = this.droneId, courseId = this.courseId) {
+    const rec = this.records[this._recordKey(mapId, droneId, courseId)];
     if (!rec || !Array.isArray(rec.leaderboard)) return [];
     return rec.leaderboard.slice(0, MAX_LEADERBOARD);
   }
 
-  getBestMedal(mapId = this.mapId, droneId = this.droneId) {
-    const rec = this.records[this._recordKey(mapId, droneId)];
+  getBestMedal(mapId = this.mapId, droneId = this.droneId, courseId = this.courseId, customMedals = null) {
+    const rec = this.records[this._recordKey(mapId, droneId, courseId)];
     if (!rec || !Number.isFinite(rec.bestLapMs)) return null;
-    return evaluateMedal(rec.bestLapMs, mapId, droneId);
+    const base =
+      customMedals || (mapId === this.mapId && courseId === this.courseId ? this.customMedals : null);
+    return evaluateMedal(rec.bestLapMs, mapId, droneId, base);
+  }
+
+  getActiveMedalTargets() {
+    return getMedalTargets(this.mapId, this.droneId, this.customMedals);
+  }
+
+  getProgressionSummary() {
+    const perMap = [];
+    let goldCount = 0;
+    let silverCount = 0;
+    let bronzeCount = 0;
+    let totalClassMedals = 0;
+
+    for (const mapId of MAP_ORDER) {
+      let bestMapMedal = null;
+      let bestMapLapMs = null;
+      const byClass = {};
+
+      for (const droneId of DRONE_CLASS_ORDER) {
+        const rec = this.records[this._recordKey(mapId, droneId, 'official')];
+        const medal = rec && Number.isFinite(rec.bestLapMs) ? evaluateMedal(rec.bestLapMs, mapId, droneId) : null;
+        byClass[droneId] = {
+          medal,
+          bestLapMs: rec && Number.isFinite(rec.bestLapMs) ? rec.bestLapMs : null,
+        };
+        if (medal) {
+          totalClassMedals += 1;
+          if (!bestMapMedal || MEDAL_RANK[medal] > MEDAL_RANK[bestMapMedal]) {
+            bestMapMedal = medal;
+          }
+        }
+        if (rec && Number.isFinite(rec.bestLapMs)) {
+          if (bestMapLapMs === null || rec.bestLapMs < bestMapLapMs) {
+            bestMapLapMs = rec.bestLapMs;
+          }
+        }
+      }
+
+      if (bestMapMedal === 'gold') goldCount += 1;
+      else if (bestMapMedal === 'silver') silverCount += 1;
+      else if (bestMapMedal === 'bronze') bronzeCount += 1;
+
+      perMap.push({
+        mapId,
+        bestMedal: bestMapMedal,
+        bestLapMs: bestMapLapMs,
+        laps: this.career.lapsByMap[mapId] || 0,
+        byClass,
+      });
+    }
+
+    return {
+      totalLaps: this.career.totalLaps || 0,
+      goldMaps: goldCount,
+      silverMaps: silverCount,
+      bronzeMaps: bronzeCount,
+      mapsWithMedal: goldCount + silverCount + bronzeCount,
+      totalMaps: MAP_ORDER.length,
+      totalClassMedals,
+      maxClassMedals: MAP_ORDER.length * DRONE_CLASS_ORDER.length,
+      perMap,
+    };
   }
 
   getRespawnPose(fallbackSpawn, bounds) {
@@ -187,10 +297,12 @@ export class RaceManager {
     };
   }
 
-  setContext({ gates, mapId, droneId }) {
+  setContext({ gates, mapId, droneId, courseId, customMedals }) {
     if (gates) this.gates = gates;
     if (mapId) this.mapId = mapId;
     if (droneId) this.droneId = droneId;
+    if (courseId !== undefined) this.courseId = courseId || 'official';
+    if (customMedals !== undefined) this.customMedals = customMedals || null;
     this._syncRecordForContext();
     this.restartCourse(false);
   }
@@ -265,8 +377,13 @@ export class RaceManager {
         this.splitFlashKind = deltaMs !== null && deltaMs > 0 ? 'slower' : 'lap';
         this.splitFlashTimer = 3.0;
 
-        const medal = evaluateMedal(finishedMs, this.mapId, this.droneId);
+        const medal = evaluateMedal(finishedMs, this.mapId, this.droneId, this.customMedals);
         const wasAllAcro = this.lapAllAcro && flightMode === 'acro';
+
+        // Track career laps across all maps & courses
+        this.career.totalLaps = (this.career.totalLaps || 0) + 1;
+        this.career.lapsByMap[this.mapId] = (this.career.lapsByMap[this.mapId] || 0) + 1;
+        this._saveCareer();
 
         // Update Top-5 Leaderboard
         const nextBoard = [

@@ -178,6 +178,7 @@ export class GhostManager {
   constructor() {
     this.mapId = 'neon-bando';
     this.droneId = 'whoop';
+    this.courseId = 'official';
     this.enabled = true;
     this.mode = 'both'; // 'both' | 'pb' | 'friend' | 'off'
 
@@ -207,20 +208,27 @@ export class GhostManager {
     this._qB = new THREE.Quaternion();
   }
 
-  _pbKey(mapId, droneId) {
-    return `${GHOST_PB_PREFIX}${mapId}_${droneId}`;
+  _pbKey(mapId, droneId, courseId = this.courseId) {
+    if (!courseId || courseId === 'official') {
+      return `${GHOST_PB_PREFIX}${mapId}_${droneId}`;
+    }
+    return `${GHOST_PB_PREFIX}${mapId}_${courseId}_${droneId}`;
   }
 
-  _friendKey(mapId, droneId) {
-    return `${GHOST_FRIEND_PREFIX}${mapId}_${droneId}`;
+  _friendKey(mapId, droneId, courseId = this.courseId) {
+    if (!courseId || courseId === 'official') {
+      return `${GHOST_FRIEND_PREFIX}${mapId}_${droneId}`;
+    }
+    return `${GHOST_FRIEND_PREFIX}${mapId}_${courseId}_${droneId}`;
   }
 
-  setContext(mapId, droneId) {
+  setContext(mapId, droneId, courseId = 'official') {
     this.mapId = mapId;
     this.droneId = droneId;
+    this.courseId = courseId || 'official';
     this.stopRecording();
-    this.bestFrames = this._loadPB(mapId, droneId);
-    this.friendRecord = this._loadFriend(mapId, droneId);
+    this.bestFrames = this._loadPB(mapId, droneId, this.courseId);
+    this.friendRecord = this._loadFriend(mapId, droneId, this.courseId);
     this.playCursorPB = 0;
     this.playCursorFriend = 0;
     this.activePose.visible = false;
@@ -254,9 +262,9 @@ export class GhostManager {
     return Boolean(this.friendRecord && Array.isArray(this.friendRecord.frames) && this.friendRecord.frames.length >= 2);
   }
 
-  _loadPB(mapId, droneId) {
+  _loadPB(mapId, droneId, courseId = this.courseId) {
     try {
-      const raw = window.localStorage.getItem(this._pbKey(mapId, droneId));
+      const raw = window.localStorage.getItem(this._pbKey(mapId, droneId, courseId));
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) && parsed.length >= 2 ? parsed : null;
@@ -265,17 +273,17 @@ export class GhostManager {
     }
   }
 
-  _savePB(mapId, droneId, frames) {
+  _savePB(mapId, droneId, frames, courseId = this.courseId) {
     try {
-      window.localStorage.setItem(this._pbKey(mapId, droneId), JSON.stringify(frames));
+      window.localStorage.setItem(this._pbKey(mapId, droneId, courseId), JSON.stringify(frames));
     } catch {
       // Ignore quota errors
     }
   }
 
-  _loadFriend(mapId, droneId) {
+  _loadFriend(mapId, droneId, courseId = this.courseId) {
     try {
-      const raw = window.localStorage.getItem(this._friendKey(mapId, droneId));
+      const raw = window.localStorage.getItem(this._friendKey(mapId, droneId, courseId));
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       return parsed && Array.isArray(parsed.frames) && parsed.frames.length >= 2 ? parsed : null;
@@ -284,9 +292,9 @@ export class GhostManager {
     }
   }
 
-  _saveFriend(mapId, droneId, rec) {
+  _saveFriend(mapId, droneId, rec, courseId = this.courseId) {
     try {
-      window.localStorage.setItem(this._friendKey(mapId, droneId), JSON.stringify(rec));
+      window.localStorage.setItem(this._friendKey(mapId, droneId, courseId), JSON.stringify(rec));
     } catch {
       // Ignore quota errors
     }
@@ -306,7 +314,8 @@ export class GhostManager {
 
   importFriendShareCode(code) {
     const decoded = decodeGhostShareCode(code);
-    this._saveFriend(decoded.mapId, decoded.droneId, decoded);
+    const targetCourse = decoded.mapId === this.mapId ? this.courseId : 'official';
+    this._saveFriend(decoded.mapId, decoded.droneId, decoded, targetCourse);
     if (decoded.mapId === this.mapId && decoded.droneId === this.droneId) {
       this.friendRecord = decoded;
       this.playCursorFriend = 0;
@@ -316,7 +325,7 @@ export class GhostManager {
 
   clearFriendGhost() {
     try {
-      window.localStorage.removeItem(this._friendKey(this.mapId, this.droneId));
+      window.localStorage.removeItem(this._friendKey(this.mapId, this.droneId, this.courseId));
     } catch {
       // Ignore
     }
@@ -374,7 +383,7 @@ export class GhostManager {
       ]);
       if (isNewBest && this.recSamples.length >= 2) {
         this.bestFrames = this.recSamples;
-        this._savePB(this.mapId, this.droneId, this.bestFrames);
+        this._savePB(this.mapId, this.droneId, this.bestFrames, this.courseId);
       }
     }
     this.startLap(pos, quat);

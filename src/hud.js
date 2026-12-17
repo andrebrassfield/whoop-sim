@@ -144,14 +144,24 @@ export class HudController {
     settingsOpen,
     photoMode,
     photoHudHidden,
+    editorActive,
+    activeCourseName,
     audioMuted,
   }) {
-    // Photo Mode hides main HUD cleanly
-    const hideMainHud = Boolean(photoMode || replay?.active);
+    // Photo Mode, Replay, and Track Editor hide the main flight HUD cleanly
+    const hideMainHud = Boolean(photoMode || replay?.active || editorActive);
     if (this.elHud) this.elHud.hidden = hideMainHud;
     if (this.elPhotoOverlay) this.elPhotoOverlay.hidden = !photoMode;
     if (this.elPhotoToolbar) this.elPhotoToolbar.hidden = Boolean(photoHudHidden);
     if (this.elReplayOverlay) this.elReplayOverlay.hidden = !replay?.active;
+
+    if (editorActive) {
+      if (this.elCrosshair) this.elCrosshair.hidden = true;
+      if (this.elBanner) this.elBanner.classList.remove('visible', 'warn');
+      if (this.elPause) this.elPause.hidden = true;
+      this._drawStaticOverlay(dt, 0);
+      return;
+    }
 
     // Replay bar updates
     if (replay?.active) {
@@ -239,13 +249,20 @@ export class HudController {
       this.elCrosshair.hidden = cameraMode !== 'fpv' || paused || settingsOpen;
     }
 
-    // Map & Drone pills
+    // Map & Drone pills (star marks custom Track Editor course!)
     const mapDef = getMapDef(settings.mapId);
-    const mapLabel = settings.spawnMode === 'free' ? `${mapDef.shortName} FREE` : mapDef.shortName;
+    const customMark = activeCourseName && activeCourseName !== 'Official Course' ? '*' : '';
+    const mapLabel =
+      settings.spawnMode === 'free'
+        ? `${mapDef.shortName}${customMark} FREE`
+        : `${mapDef.shortName}${customMark}`;
     if (mapLabel !== this._lastMap && this.elMap) {
       this._lastMap = mapLabel;
       this.elMap.textContent = mapLabel;
-      if (this.elPauseMapBadge) this.elPauseMapBadge.textContent = mapDef.name.toUpperCase();
+      if (this.elPauseMapBadge) {
+        this.elPauseMapBadge.textContent =
+          customMark ? `${mapDef.name.toUpperCase()} (${activeCourseName})` : mapDef.name.toUpperCase();
+      }
     }
 
     const cls = getDroneClass(settings.droneId);

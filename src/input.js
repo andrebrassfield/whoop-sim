@@ -115,6 +115,7 @@ export class InputManager {
     this.kbHoverThrottle = INPUT.kbThrottleHover;
     this.menuActive = false;
     this.photoModeActive = false;
+    this.editorModeActive = false;
 
     this.keys = new Set();
     this.pendingActions = {
@@ -129,6 +130,32 @@ export class InputManager {
       toggleReplay: false,
       togglePhoto: false,
       togglePhotoHud: false,
+      toggleEditor: false,
+      openProgress: false,
+    };
+
+    this.pendingEditor = {
+      exit: false,
+      testRace: false,
+      save: false,
+      prevTarget: false,
+      nextTarget: false,
+      pickSpawn: false,
+      toggleMode: false,
+      addGate: false,
+      deleteGate: false,
+      snapToCam: false,
+      flipDir: false,
+      nudgeUp: false,
+      nudgeDown: false,
+      nudgeLeft: false,
+      nudgeRight: false,
+      raiseY: false,
+      lowerY: false,
+      yawLeft: false,
+      yawRight: false,
+      pitchUp: false,
+      pitchDown: false,
     };
 
     this.pendingNav = {
@@ -194,6 +221,11 @@ export class InputManager {
       gamepadConnected: false,
       actions: { ...this.pendingActions },
       nav: { ...this.pendingNav },
+      editor: {
+        keys: this.keys,
+        acts: { ...this.pendingEditor },
+        pad: { lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 },
+      },
     };
 
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -247,6 +279,10 @@ export class InputManager {
 
   setPhotoModeActive(active) {
     this.photoModeActive = Boolean(active);
+  }
+
+  setEditorModeActive(active) {
+    this.editorModeActive = Boolean(active);
   }
 
   resetKeyboardThrottle() {
@@ -438,9 +474,9 @@ export class InputManager {
   _onKeyDown(event) {
     this._fireGesture();
 
-    // Do not intercept typing inside text inputs (e.g., Ghost Share Code import box)
+    // Do not intercept typing inside text inputs or selects (e.g., Ghost/Course share codes, Course name)
     const tag = event.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
       if (event.code === 'Escape') {
         event.target.blur();
       }
@@ -465,6 +501,37 @@ export class InputManager {
       } else if (!event.repeat && code === 'KeyH') {
         this.pendingActions.togglePhotoHud = true;
       }
+      this.keys.add(code);
+      return;
+    }
+
+    if (this.editorModeActive) {
+      if ((event.metaKey || event.ctrlKey) && code === 'KeyS') {
+        event.preventDefault();
+        this.pendingEditor.save = true;
+        return;
+      }
+      if (!event.repeat && (code === 'KeyB' || code === 'Escape')) this.pendingEditor.exit = true;
+      else if (!event.repeat && code === 'Enter') this.pendingEditor.testRace = true;
+      else if (code === 'BracketLeft') this.pendingEditor.prevTarget = true;
+      else if (code === 'BracketRight') this.pendingEditor.nextTarget = true;
+      else if (!event.repeat && code === 'Digit0') this.pendingEditor.pickSpawn = true;
+      else if (!event.repeat && code === 'Space') this.pendingEditor.toggleMode = true;
+      else if (!event.repeat && (code === 'KeyN' || code === 'Equal')) this.pendingEditor.addGate = true;
+      else if (!event.repeat && (code === 'Delete' || code === 'Backspace')) this.pendingEditor.deleteGate = true;
+      else if (!event.repeat && code === 'KeyG') this.pendingEditor.snapToCam = true;
+      else if (!event.repeat && code === 'KeyU') this.pendingEditor.flipDir = true;
+      else if (code === 'ArrowUp') this.pendingEditor.nudgeUp = true;
+      else if (code === 'ArrowDown') this.pendingEditor.nudgeDown = true;
+      else if (code === 'ArrowLeft') this.pendingEditor.nudgeLeft = true;
+      else if (code === 'ArrowRight') this.pendingEditor.nudgeRight = true;
+      else if (code === 'KeyR' || code === 'PageUp') this.pendingEditor.raiseY = true;
+      else if (code === 'KeyF' || code === 'PageDown') this.pendingEditor.lowerY = true;
+      else if (code === 'Comma' || code === 'KeyZ') this.pendingEditor.yawLeft = true;
+      else if (code === 'Period' || code === 'KeyX') this.pendingEditor.yawRight = true;
+      else if (code === 'KeyY') this.pendingEditor.pitchUp = true;
+      else if (code === 'KeyH') this.pendingEditor.pitchDown = true;
+      else if (!event.repeat && code === 'KeyM') this.pendingActions.toggleAudio = true;
       this.keys.add(code);
       return;
     }
@@ -498,6 +565,8 @@ export class InputManager {
       else if (code === 'KeyG') this.pendingActions.toggleSchool = true;
       else if (code === 'KeyV') this.pendingActions.toggleReplay = true;
       else if (code === 'KeyF') this.pendingActions.togglePhoto = true;
+      else if (code === 'KeyB') this.pendingActions.toggleEditor = true;
+      else if (code === 'KeyL') this.pendingActions.openProgress = true;
     }
 
     this.keys.add(code);
@@ -603,11 +672,14 @@ export class InputManager {
   poll(dt) {
     const actions = { ...this.pendingActions };
     const nav = { ...this.pendingNav };
+    const editorActs = { ...this.pendingEditor };
+    const editorPad = { lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 };
 
     for (const key of Object.keys(this.pendingActions)) this.pendingActions[key] = false;
     for (const key of Object.keys(this.pendingNav)) this.pendingNav[key] = false;
+    for (const key of Object.keys(this.pendingEditor)) this.pendingEditor[key] = false;
 
-    const flightBlocked = this.menuActive || this.photoModeActive;
+    const flightBlocked = this.menuActive || this.photoModeActive || this.editorModeActive;
     const kbUp = !flightBlocked && this.keys.has('KeyW');
     const kbDown = !flightBlocked && this.keys.has('KeyS');
     const kbYawTarget = !flightBlocked
@@ -706,6 +778,29 @@ export class InputManager {
           } else {
             this.navHoldTimer = 0;
           }
+        } else if (this.editorModeActive) {
+          if (this._isButtonRising(rawButtons, GP_BUTTON.L1)) editorActs.prevTarget = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.R1)) editorActs.nextTarget = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.CIRCLE)) editorActs.toggleMode = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.CROSS)) editorActs.addGate = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.TRIANGLE)) editorActs.raiseY = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.SQUARE)) editorActs.lowerY = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.TOUCHPAD) || this._isButtonRising(rawButtons, GP_BUTTON.SHARE)) {
+            editorActs.snapToCam = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.OPTIONS)) editorActs.testRace = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_UP)) editorActs.nudgeUp = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_DOWN)) editorActs.nudgeDown = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_LEFT)) editorActs.nudgeLeft = true;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_RIGHT)) editorActs.nudgeRight = true;
+
+          // Analog sticks & triggers fly the editor camera smoothly
+          editorPad.lx = applyDeadzone(rawAxes[0] ?? 0, this.deadzone);
+          editorPad.ly = applyDeadzone(rawAxes[1] ?? 0, this.deadzone);
+          editorPad.rx = applyDeadzone(rawAxes[2] ?? 0, this.deadzone);
+          editorPad.ry = applyDeadzone(rawAxes[3] ?? 0, this.deadzone);
+          editorPad.l2 = rawButtons[GP_BUTTON.L2]?.value ?? (this._isButtonPressed(rawButtons, GP_BUTTON.L2) ? 1 : 0);
+          editorPad.r2 = rawButtons[GP_BUTTON.R2]?.value ?? (this._isButtonPressed(rawButtons, GP_BUTTON.R2) ? 1 : 0);
         } else if (!this.photoModeActive) {
           if (this._isButtonRising(rawButtons, GP_BUTTON.CIRCLE) || this._isButtonRising(rawButtons, GP_BUTTON.TRIANGLE)) {
             actions.toggleMode = true;
@@ -724,6 +819,9 @@ export class InputManager {
           }
           if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_UP)) {
             actions.toggleSettings = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_DOWN)) {
+            actions.toggleEditor = true;
           }
         }
       }
@@ -767,6 +865,7 @@ export class InputManager {
     this.state.controllerName = controllerName;
     this.state.actions = actions;
     this.state.nav = nav;
+    this.state.editor = { keys: this.keys, acts: editorActs, pad: editorPad };
 
     return this.state;
   }

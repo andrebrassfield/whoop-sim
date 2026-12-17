@@ -45,8 +45,9 @@ export class CameraRig {
     this.menuOrbitAngle = 0.4;
     this.menuOrbitActive = false;
 
-    // Photo mode state
+    // Photo & Track Editor camera states
     this.photoActive = false;
+    this.editorActive = false;
     this.photoFov = CAMERA.photoFov;
     this.photoYaw = 0;
     this.photoPitch = -0.15;
@@ -151,7 +152,7 @@ export class CameraRig {
     this._fpvOffset.set(cls.camera.fpvOffset.x, cls.camera.fpvOffset.y, cls.camera.fpvOffset.z);
     this._uptiltQuat.setFromAxisAngle(this._axisX, this.fpvUptiltDeg * DEG2RAD);
 
-    if (this.mode === 'fpv' && !this.menuOrbitActive && !this.photoActive) {
+    if (this.mode === 'fpv' && !this.menuOrbitActive && !this.photoActive && !this.editorActive) {
       this.camera.fov = this.fpvFov;
       this.camera.updateProjectionMatrix();
     }
@@ -218,6 +219,23 @@ export class CameraRig {
   exitPhotoMode() {
     this.photoActive = false;
     this._photoDragging = false;
+    this._syncFovForMode(this.mode);
+    this.orbitControls.enabled = this.mode === 'orbit';
+  }
+
+  enterEditorMode(camPos, lookTarget) {
+    this.editorActive = true;
+    this.menuOrbitActive = false;
+    this.orbitControls.enabled = false;
+    this.camera.fov = 68;
+    this.camera.updateProjectionMatrix();
+    if (camPos) this.camera.position.copy(camPos);
+    if (lookTarget) this.camera.lookAt(lookTarget);
+  }
+
+  exitEditorMode() {
+    this.editorActive = false;
+    this._chaseInitialized = false;
     this._syncFovForMode(this.mode);
     this.orbitControls.enabled = this.mode === 'orbit';
   }

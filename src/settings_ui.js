@@ -20,14 +20,30 @@ const TABS = [
 ];
 
 export class SettingsUI {
-  constructor({ settings, input, race, ghost, audio, onClose, onResetSchool }) {
+  constructor({
+    settings,
+    input,
+    race,
+    ghost,
+    audio,
+    courseStore,
+    school,
+    onClose,
+    onResetSchool,
+    onOpenEditor,
+    onSelectCourse,
+  }) {
     this.settings = settings;
     this.input = input;
     this.race = race;
     this.ghost = ghost;
     this.audio = audio;
+    this.courseStore = courseStore || null;
+    this.school = school || null;
     this.onClose = onClose;
     this.onResetSchool = onResetSchool;
+    this.onOpenEditor = onOpenEditor || null;
+    this.onSelectCourse = onSelectCourse || null;
 
     this.overlay = document.getElementById('settings-overlay');
     this.tabsEl = document.getElementById('settings-tabs');
@@ -229,6 +245,13 @@ export class SettingsUI {
             { value: 'off', label: 'Off' },
           ],
           desc: () => 'Race your Personal Best (cyan), an imported Friend Ghost (magenta), or both at once.',
+        },
+        {
+          key: '__openEditor',
+          label: 'In-Game Track Editor',
+          type: 'action',
+          actionLabel: 'Open Editor (B)',
+          desc: () => 'Place, move, rotate, and delete gates, pick spawn point, save custom tracks, and share WS4C1 codes.',
         },
       ],
 
@@ -454,7 +477,7 @@ export class SettingsUI {
     }
   }
 
-  _drawMapSchematic(canvas, mapDef) {
+  _drawMapSchematic(canvas, mapDef, activeCourse = null) {
     if (!canvas || !mapDef) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -495,10 +518,10 @@ export class SettingsUI {
       ctx.fillRect(toX(s.center[0]) - sx * 0.5, toY(s.center[2]) - sz * 0.5, sx, sz);
     }
 
-    // Course dashed path
-    const gates = mapDef.gates || [];
+    // Course dashed path (reflects Official OR active custom course!)
+    const gates = activeCourse?.gates || mapDef.gates || [];
     if (gates.length > 1) {
-      ctx.strokeStyle = 'rgba(46, 230, 197, 0.65)';
+      ctx.strokeStyle = activeCourse?.isCustom ? 'rgba(250, 204, 21, 0.78)' : 'rgba(46, 230, 197, 0.65)';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -524,11 +547,12 @@ export class SettingsUI {
     }
 
     // Launch pad + free spawn markers
-    if (mapDef.launchPad) {
+    const padPos = activeCourse?.spawn || mapDef.launchPad;
+    if (padPos) {
       ctx.strokeStyle = '#2ee6c5';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(toX(mapDef.launchPad.x), toY(mapDef.launchPad.z), 4.2, 0, Math.PI * 2);
+      ctx.arc(toX(padPos.x), toY(padPos.z), 4.2, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (mapDef.freeSpawn) {
@@ -549,6 +573,7 @@ export class SettingsUI {
     const droneId = this.settings.get('droneId');
     const mapDef = MAPS[mapId];
     if (!mapDef) return;
+    const activeCourse = this.courseStore ? this.courseStore.getActiveCourseResolved(mapDef) : null;
 
     const card = document.createElement('div');
     card.className = 'map-preview-card';
@@ -557,7 +582,7 @@ export class SettingsUI {
     canvas.className = 'map-preview-canvas';
     canvas.width = 210;
     canvas.height = 112;
-    this._drawMapSchematic(canvas, mapDef);
+    this._drawMapSchematic(canvas, mapDef, activeCourse);
 
     const info = document.createElement('div');
     info.className = 'map-preview-info';
@@ -580,11 +605,12 @@ export class SettingsUI {
 
     const tags = document.createElement('div');
     tags.className = 'map-preview-tags';
-    const targets = getMedalTargets(mapId, droneId);
+    const targets = getMedalTargets(mapId, droneId, activeCourse?.isCustom ? activeCourse.medals : null);
+    const gateCount = activeCourse?.gates?.length || mapDef.gates.length;
     const tagList = [
       { label: mapDef.openCeiling ? 'OUTDOOR' : 'INDOOR', accent: true },
-      { label: `${mapDef.gates.length} GATES`, accent: false },
-      { label: mapDef.wind ? 'WIND' : 'CALM', accent: false },
+      { label: `${gateCount} GATES`, accent: false },
+      { label: activeCourse?.isCustom ? `CUSTOM: ${activeCourse.name.toUpperCase()}` : 'OFFICIAL', accent: Boolean(activeCourse?.isCustom) },
       { label: `GOLD ${formatLapTime(targets.gold)}`, accent: false },
     ];
     if (mapDef.altWeather) {
@@ -594,7 +620,12 @@ export class SettingsUI {
         accent: altOn,
       });
     }
-    const bestMedal = this.race?.getBestMedal(mapId, droneId);
+    const bestMedal = this.race?.getBestMedal(
+      mapId,
+      droneId,
+      activeCourse?.courseId || 'official',
+      activeCourse?.isCustom ? activeCourse.medals : null
+    );
     if (bestMedal) {
       tagList.push({ label: `BEST ${bestMedal.toUpperCase()}`, accent: true });
     }
@@ -825,8 +856,50 @@ export class SettingsUI {
   _renderRaceCustomPanel() {
     const mapId = this.settings.get('mapId');
     const droneId = this.settings.get('droneId');
-    const targets = getMedalTargets(mapId, droneId);
-    const board = this.race.getLeaderboard(mapId, droneId);
+    const mapDef = MAPS[mapId];
+    const activeCourse = this.courseStore ? this.courseStore.getActiveCourseResolved(mapDef) : null;
+    const activeCourseId = activeCourse?.courseId || 'official';
+    const targets = getMedalTargets(mapId, droneId, activeCourse?.isCustom ? activeCourse.medals : null);
+    const board = this.race.getLeaderboard(mapId, droneId, activeCourseId);
+
+    // 0. Active Course & Custom Track Selector
+    if (this.courseStore) {
+      const courseBox = document.createElement('div');
+      courseBox.className = 'subpanel';
+      const cTitle = document.createElement('div');
+      cTitle.className = 'subpanel-title';
+      cTitle.innerHTML = `<span>Active Course (${MAPS[mapId]?.shortName})</span><span>${activeCourse?.name || 'Official Course'}</span>`;
+      courseBox.appendChild(cTitle);
+
+      const savedList = this.courseStore.listCourses(mapId);
+      const row = document.createElement('div');
+      row.className = 'btn-row';
+
+      const sel = document.createElement('select');
+      sel.className = 'editor-select';
+      sel.innerHTML =
+        '<option value="official">Official Course</option>' +
+        savedList.map((c) => `<option value="${c.id}">${c.name} (${c.gates.length}G)</option>`).join('');
+      sel.value = activeCourseId;
+      sel.addEventListener('change', () => {
+        this.audio?.playUiClick(true);
+        if (this.onSelectCourse) this.onSelectCourse(sel.value);
+        this._buildCustomPanel();
+      });
+
+      const edBtn = document.createElement('button');
+      edBtn.type = 'button';
+      edBtn.className = 'setting-action-btn';
+      edBtn.textContent = 'Edit / Build Custom Track';
+      edBtn.addEventListener('click', () => {
+        this.audio?.playUiClick(true);
+        if (this.onOpenEditor) this.onOpenEditor();
+      });
+
+      row.append(sel, edBtn);
+      courseBox.appendChild(row);
+      this.customEl.appendChild(courseBox);
+    }
 
     // 1. Medals & Top-5 Local Leaderboard
     const lbBox = document.createElement('div');
@@ -834,7 +907,7 @@ export class SettingsUI {
 
     const lbTitle = document.createElement('div');
     lbTitle.className = 'subpanel-title';
-    lbTitle.innerHTML = `<span>Medals &amp; Top-5 Leaderboard</span><span>${MAPS[mapId]?.shortName} / ${DRONE_CLASSES[droneId]?.shortName}</span>`;
+    lbTitle.innerHTML = `<span>Medals &amp; Top-5 Leaderboard</span><span>${MAPS[mapId]?.shortName}${activeCourse?.isCustom ? '*' : ''} / ${DRONE_CLASSES[droneId]?.shortName}</span>`;
     lbBox.appendChild(lbTitle);
 
     const medals = document.createElement('div');
@@ -1129,6 +1202,8 @@ export class SettingsUI {
       this.render();
     } else if (row.key === '__resetSchool') {
       if (this.onResetSchool) this.onResetSchool();
+    } else if (row.key === '__openEditor') {
+      if (this.onOpenEditor) this.onOpenEditor();
     } else if (row.key === '__close') {
       this.close();
     }

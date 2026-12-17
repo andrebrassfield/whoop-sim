@@ -1167,3 +1167,110 @@ body {
 #file-protocol-notice.visible {
   display: flex;
 }
+
+/* Native In-Game Track Editor HUD */
+#editor-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px;
+  z-index: 22;
+}
+
+#editor-overlay[hidden] {
+  display: none;
+}
+
+.editor-topbar,
+.editor-bottombar {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(11, 16, 25, 0.88);
+  border: 1px solid rgba(46, 230, 197, 0.36);
+  backdrop-filter: blur(10px);
+}
+
+.editor-top-row,
+.editor-inspector-row,
+.editor-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.editor-status-row {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.editor-select {
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: #0d131e;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  max-width: 210px;
+}
+
+.editor-name-input {
+  width: 175px;
+  padding: 5px 8px;
+}
+
+.editor-target-pill {
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.chip-race {
+  background: rgba(46, 230, 197, 0.2);
+  border-color: rgba(46, 230, 197, 0.72);
+  color: #a6fff0;
+  font-weight: 700;
+}
+
+.editor-status-text {
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.editor-legend {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.editor-share-modal {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  background: rgba(6, 9, 15, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+}
+
+.editor-share-modal[hidden] {
+  display: none;
+}
+
+.editor-share-card {
+  width: min(560px, calc(100vw - 32px));
+}

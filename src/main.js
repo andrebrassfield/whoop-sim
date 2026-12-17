@@ -1,13 +1,15 @@
-// Main entry point for Whoop Sim v3:
-// Wires Three.js renderer, 6 dynamic maps with weather & movers, instanced gates,
-// 120 Hz multi-class physics with dynamic colliders & battery sag, Bind Sticks +
-// WebHID controller pipeline, Top-5 leaderboards + medals, dual PB + Friend ghosts,
-// 8-milestone Flight School, 60s Replay viewer, Photo Mode, crash/gate FX, and audio.
+// Main entry point for Whoop Sim v4:
+// Wires Three.js renderer, 8 dynamic maps with alternate outdoor snow/storm weather,
+// in-game Track Editor with custom courses & WS4C1 share codes, 5 drone classes,
+// 120 Hz physics with propwash/turbulence, wind toggle, throttle punch & motor lag,
+// Bind Sticks + WebHID, Top-5 leaderboards + medals + Progression, dual ghosts,
+// 8-milestone Flight School, 60s Replay viewer, Photo Mode, crash debris/FX, and audio.
 
 import * as THREE from 'three';
 import { DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
 import { MAP_ORDER, getMapDef } from './maps.js';
 import { SettingsManager } from './settings.js';
+import { CourseStore } from './course_store.js';
 import { InputManager } from './input.js';
 import { DronePhysics } from './physics.js';
 import { WorldManager } from './world.js';
@@ -19,6 +21,7 @@ import { CameraRig } from './camera.js';
 import { AudioEngine } from './audio.js';
 import { HudController } from './hud.js';
 import { SettingsUI } from './settings_ui.js';
+import { TrackEditor } from './editor.js';
 
 window.__WHOOP_SIM_BOOTED = true;
 
@@ -37,6 +40,7 @@ renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const settings = new SettingsManager(MAP_ORDER);
+const courseStore = new CourseStore();
 const audio = new AudioEngine();
 const world = new WorldManager(scene);
 const ghost = new GhostManager();
@@ -52,11 +56,14 @@ const input = new InputManager({
 });
 
 const initialMap = getMapDef(settings.get('mapId'));
+let activeCourse = courseStore.getActiveCourseResolved(initialMap);
 const initialBuilt = world.loadMap(initialMap, {
   weatherMode: settings.get('weatherMode'),
+  courseGates: activeCourse.gates,
+  courseSpawn: activeCourse.spawn,
 });
 const initialSpawn =
-  settings.get('spawnMode') === 'free' ? initialMap.freeSpawn : initialMap.launchPad;
+  settings.get('spawnMode') === 'free' ? initialMap.freeSpawn : activeCourse.spawn;
 
 const physics = new DronePhysics({
   colliders: initialBuilt.colliders,
@@ -71,6 +78,13 @@ const race = new RaceManager(initialBuilt.gates, initialMap.id, settings.get('dr
   onHighlight: (activeIdx, pulsePhase) => world.updateGateHighlights(activeIdx, pulsePhase),
   onPulse: (pulsePhase) => world.pulseActiveGate(pulsePhase),
 });
+race.setContext({
+  gates: initialBuilt.gates,
+  mapId: initialMap.id,
+  droneId: settings.get('droneId'),
+  courseId: activeCourse.courseId,
+  customMedals: activeCourse.isCustom ? activeCourse.medals : null,
+});
 
 let paused = false;
 let photoMode = false;
@@ -83,6 +97,7 @@ let mapLoadToken = 0;
 const elMapLoadingPill = document.getElementById('map-loading-pill');
 const elMapLoadingText = document.getElementById('map-loading-text');
 let settingsUI = null;
+let editor = null;
 
 function setMapLoadingBanner(mapName = '') {
   if (elMapLoadingPill) {
@@ -112,24 +127,63 @@ function getEffectiveWind(mapDef, weatherMode) {
 function loadMapSync(activeMap, droneId) {
   exitSpecialModes();
   const weatherMode = settings.get('weatherMode');
-  const built = world.loadMap(activeMap, { weatherMode });
+  activeCourse = courseStore.getActiveCourseResolved(activeMap);
+  const built = world.loadMap(activeMap, {
+    weatherMode,
+    courseGates: activeCourse.gates,
+    courseSpawn: activeCourse.spawn,
+  });
   cameraRig.setMap(activeMap);
   cameraRig.menuOrbitAngle = 0.45;
   physics.setWorld({
     colliders: built.colliders,
     dynamicColliders: built.dynamicColliders,
     bounds: activeMap.bounds,
-    spawn: getActiveSpawn(activeMap),
+    spawn: getActiveSpawn(activeMap, activeCourse),
     wind: getEffectiveWind(activeMap, weatherMode),
   });
-  race.setContext({ gates: built.gates, mapId: activeMap.id, droneId });
-  ghost.setContext(activeMap.id, droneId);
+  race.setContext({
+    gates: built.gates,
+    mapId: activeMap.id,
+    droneId,
+    courseId: activeCourse.courseId,
+    customMedals: activeCourse.isCustom ? activeCourse.medals : null,
+  });
+  ghost.setContext(activeMap.id, droneId, activeCourse.courseId);
   replay.clear();
   input.resetKeyboardThrottle();
   world.updateGateHighlights(race.nextGateIndex, 0);
   const wLabel =
     weatherMode === 'alternate' && activeMap.altWeather ? ` (${activeMap.altWeather.label})` : '';
-  race.notifyBanner(`${activeMap.name}${wLabel} loaded`, 1.8);
+  const cLabel = activeCourse.isCustom ? ` [${activeCourse.name}]` : '';
+  race.notifyBanner(`${activeMap.name}${wLabel}${cLabel} loaded`, 1.8);
+}
+
+function applyCourseForCurrentMap(courseId, { startRace = false } = {}) {
+  const activeMap = getMapDef(settings.get('mapId'));
+  const droneId = settings.get('droneId');
+  courseStore.setActiveCourseId(activeMap.id, courseId);
+  activeCourse = courseStore.getActiveCourseResolved(activeMap);
+  const built = world.setCourseGates(activeCourse.gates, activeCourse.spawn);
+  if (startRace && settings.get('spawnMode') === 'free') {
+    settings.values.spawnMode = 'race';
+  }
+  physics.colliders = built.colliders;
+  physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+  race.setContext({
+    gates: built.gates,
+    mapId: activeMap.id,
+    droneId,
+    courseId: activeCourse.courseId,
+    customMedals: activeCourse.isCustom ? activeCourse.medals : null,
+  });
+  ghost.setContext(activeMap.id, droneId, activeCourse.courseId);
+  replay.clear();
+  input.resetKeyboardThrottle();
+  world.updateGateHighlights(race.nextGateIndex, 0);
+  if (startRace) {
+    race.notifyBanner(`Racing: ${activeCourse.name}`, 2.0);
+  }
 }
 
 function scheduleImmediateMapLoad(activeMap, droneId) {
@@ -150,12 +204,17 @@ function scheduleImmediateMapLoad(activeMap, droneId) {
   });
 }
 
-function getActiveSpawn(mapDef) {
-  return settings.get('spawnMode') === 'free' ? mapDef.freeSpawn : mapDef.launchPad;
+function getActiveSpawn(mapDef, courseObj = activeCourse) {
+  if (settings.get('spawnMode') === 'free') return mapDef.freeSpawn;
+  return courseObj?.spawn || mapDef.launchPad;
 }
 
 function exitSpecialModes() {
   if (replay.active) replay.exit();
+  if (editor?.active) {
+    editor.exit(false);
+    input.setEditorModeActive(false);
+  }
   if (photoMode) {
     photoMode = false;
     photoHudHidden = false;
@@ -192,13 +251,58 @@ function applyAllSettings(changedKeys = null) {
     scheduleImmediateMapLoad(activeMap, vals.droneId);
   } else if (droneChanged || spawnChanged) {
     exitSpecialModes();
-    physics.setSpawn(getActiveSpawn(activeMap));
-    race.setContext({ mapId: activeMap.id, droneId: vals.droneId });
-    ghost.setContext(activeMap.id, vals.droneId);
+    physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+    race.setContext({
+      mapId: activeMap.id,
+      droneId: vals.droneId,
+      courseId: activeCourse.courseId,
+      customMedals: activeCourse.isCustom ? activeCourse.medals : null,
+    });
+    ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
     replay.clear();
     input.resetKeyboardThrottle();
   }
 }
+
+function openEditorMode() {
+  if (editor?.active) return;
+  paused = false;
+  if (settingsUI?.open) settingsUI.close();
+  if (replay.active) replay.exit();
+  if (photoMode) {
+    photoMode = false;
+    photoHudHidden = false;
+    cameraRig.exitPhotoMode();
+    input.setPhotoModeActive(false);
+  }
+  input.setMenuActive(false);
+  input.setEditorModeActive(true);
+  editor.enter(getMapDef(settings.get('mapId')));
+}
+
+function toggleEditorMode() {
+  if (editor?.active) {
+    editor.exit(false);
+  } else {
+    openEditorMode();
+  }
+}
+
+editor = new TrackEditor({
+  scene,
+  world,
+  courseStore,
+  cameraRig,
+  audio,
+  settings,
+  onApplyCourse: (courseId, opts) => {
+    applyCourseForCurrentMap(courseId, opts);
+  },
+  onExit: () => {
+    input.setEditorModeActive(false);
+    input.setMenuActive(false);
+  },
+});
 
 settingsUI = new SettingsUI({
   settings,
@@ -206,12 +310,20 @@ settingsUI = new SettingsUI({
   race,
   ghost,
   audio,
+  courseStore,
+  school,
   onClose: () => {
     input.setMenuActive(paused);
   },
   onResetSchool: () => {
     school.resetProgress();
     race.notifyBanner('Flight School reset', 1.6);
+  },
+  onOpenEditor: () => {
+    openEditorMode();
+  },
+  onSelectCourse: (courseId) => {
+    applyCourseForCurrentMap(courseId, { startRace: false });
   },
 });
 
@@ -233,7 +345,7 @@ audio.configure({
   ambienceType: initialMap.ambience,
 });
 ghost.setMode(settings.get('ghostMode'));
-ghost.setContext(initialMap.id, settings.get('droneId'));
+ghost.setContext(initialMap.id, settings.get('droneId'), activeCourse.courseId);
 world.updateGateHighlights(race.nextGateIndex, 0);
 
 function handleResetPad() {
@@ -374,6 +486,17 @@ document.getElementById('hud-photo-btn')?.addEventListener('click', () => {
   audio.playUiClick(true);
   togglePhotoMode();
 });
+document.getElementById('hud-editor-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  toggleEditorMode();
+});
+document.getElementById('hud-progress-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  paused = false;
+  settingsUI.show();
+  settingsUI.setTab(3);
+  input.setMenuActive(true);
+});
 document.getElementById('hud-settings-btn')?.addEventListener('click', () => {
   audio.playUiClick(true);
   paused = false;
@@ -397,6 +520,17 @@ document.getElementById('btn-open-settings')?.addEventListener('click', () => {
   audio.playUiClick(true);
   paused = false;
   settingsUI.show();
+  input.setMenuActive(true);
+});
+document.getElementById('btn-pause-editor')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  openEditorMode();
+});
+document.getElementById('btn-pause-progress')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  paused = false;
+  settingsUI.show();
+  settingsUI.setTab(3);
   input.setMenuActive(true);
 });
 document.getElementById('btn-pause-replay')?.addEventListener('click', () => {
@@ -446,10 +580,17 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v3',
+  version: 'v4',
   maps: MAP_ORDER,
+  droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
   droneId: settings.get('droneId'),
+  weatherMode: settings.get('weatherMode'),
+  windEnabled: settings.get('windEnabled'),
+  motorLag: settings.get('motorLag'),
+  ratesPreset: settings.get('ratesPreset'),
+  courseId: activeCourse?.courseId || 'official',
+  courseName: activeCourse?.name || 'Official Course',
   mode: physics.mode,
   cameraMode: cameraRig.mode,
   gatesCount: race.gates.length,
@@ -462,8 +603,14 @@ window.__WHOOP_SIM_STATE = () => ({
   schoolTotal: school.getItems().length,
   replayFrames: replay.count,
   photoMode,
+  editorActive: Boolean(editor?.active),
   batteryV: physics.batteryTotalV,
   webhidSupported: input.webhid.supported,
+  lapRunning: race.lapRunning,
+  nextGateIndex: race.nextGateIndex,
+  firstGatePos: race.gates[0]
+    ? [race.gates[0].center.x, race.gates[0].center.y, race.gates[0].center.z]
+    : null,
   setMap: (id) => {
     if (pendingMapRaf) {
       cancelAnimationFrame(pendingMapRaf);
@@ -473,6 +620,18 @@ window.__WHOOP_SIM_STATE = () => ({
     settings.values.mapId = id;
     const activeMap = getMapDef(id);
     loadMapSync(activeMap, settings.get('droneId'));
+    setMapLoadingBanner('');
+    settingsUI.render();
+    renderer.render(scene, cameraRig.camera);
+  },
+  setWeather: (mode) => {
+    if (pendingMapRaf) {
+      cancelAnimationFrame(pendingMapRaf);
+      pendingMapRaf = 0;
+    }
+    mapLoadToken += 1;
+    settings.values.weatherMode = mode === 'alternate' ? 'alternate' : 'standard';
+    loadMapSync(getMapDef(settings.get('mapId')), settings.get('droneId'));
     setMapLoadingBanner('');
     settingsUI.render();
     renderer.render(scene, cameraRig.camera);
@@ -497,6 +656,68 @@ window.__WHOOP_SIM_STATE = () => ({
   },
   togglePhoto: () => togglePhotoMode(),
   toggleReplay: () => toggleReplayMode(),
+  openEditor: () => {
+    openEditorMode();
+    renderer.render(scene, cameraRig.camera);
+  },
+  closeEditor: () => {
+    if (editor.active) editor.exit(false);
+    renderer.render(scene, cameraRig.camera);
+  },
+  editorState: () => editor.getDebugState(),
+  editorSelectTarget: (idx) => {
+    editor.selectTarget(idx, false);
+    renderer.render(scene, cameraRig.camera);
+  },
+  editorMove: (dx, dy, dz) => {
+    editor.moveSelected(dx, dy, dz);
+    renderer.render(scene, cameraRig.camera);
+  },
+  editorRotate: (dYawDeg, dPitchDeg = 0) => {
+    editor.rotateSelected(dYawDeg, dPitchDeg);
+    renderer.render(scene, cameraRig.camera);
+  },
+  editorAddGate: () => {
+    const g = editor.addGateInFrontOfCamera();
+    renderer.render(scene, cameraRig.camera);
+    return g;
+  },
+  editorDeleteGate: () => {
+    const ok = editor.deleteSelectedGate();
+    renderer.render(scene, cameraRig.camera);
+    return ok;
+  },
+  editorSave: (name = null) => {
+    const saved = editor.saveCurrentCourse(name);
+    renderer.render(scene, cameraRig.camera);
+    return saved;
+  },
+  editorExportCode: () => editor.exportCurrentShareCode(),
+  editorImportCode: (code) => {
+    const res = editor.importShareCode(code);
+    renderer.render(scene, cameraRig.camera);
+    return res;
+  },
+  editorTestRace: () => {
+    editor.saveAndTestRace();
+    renderer.render(scene, cameraRig.camera);
+  },
+  selectCourse: (courseId) => {
+    applyCourseForCurrentMap(courseId, { startRace: false });
+    renderer.render(scene, cameraRig.camera);
+  },
+  listSavedCourses: (mapId = settings.get('mapId')) => courseStore.listCourses(mapId),
+  triggerRaceGatePassForTest: () => {
+    // Moves drone cleanly across Gate 1 plane to verify custom-course race timing pipeline
+    const g0 = race.gates[0];
+    if (!g0) return null;
+    const prev = g0.center.clone().addScaledVector(g0.normal, -0.4);
+    const curr = g0.center.clone().addScaledVector(g0.normal, 0.4);
+    physics.prevPosition.copy(prev);
+    physics.position.copy(curr);
+    return race.update(1 / 120, prev, curr, physics.mode);
+  },
+  progressionSummary: () => race.getProgressionSummary(),
 });
 
 function animate(now) {
@@ -525,7 +746,16 @@ function animate(now) {
     toggleReplayMode();
   }
 
-  if (!photoMode && !replay.active) {
+  if (!photoMode && !replay.active && !editor.active) {
+    if (actions.toggleEditor) {
+      openEditorMode();
+    }
+    if (actions.openProgress) {
+      paused = false;
+      settingsUI.show();
+      settingsUI.setTab(3);
+      input.setMenuActive(true);
+    }
     if (actions.toggleSettings) {
       if (settingsUI.open) {
         settingsUI.close();
@@ -554,7 +784,12 @@ function animate(now) {
     }
   }
 
-  if (photoMode) {
+  if (editor.active) {
+    if (world.drone?.group) world.drone.group.visible = false;
+    editor.handleInput(frameDt, control.editor);
+    world.updateAtmosphere(frameDt * 0.5);
+    audio.update({ throttle: 0, speed: 0, angSpeed: 0, windIntensity: 0, paused: true, crashed: false, dt: frameDt });
+  } else if (photoMode) {
     cameraRig.updatePhotoMode(frameDt, input.keys, world.drone?.group);
     audio.update({ throttle: 0, speed: 0, angSpeed: 0, windIntensity: 0, paused: true, crashed: false, dt: frameDt });
   } else if (replay.active) {
@@ -704,6 +939,8 @@ function animate(now) {
     settingsOpen: settingsUI.open,
     photoMode,
     photoHudHidden,
+    editorActive: editor.active,
+    activeCourseName: activeCourse?.name || 'Official Course',
     audioMuted: audio.muted,
   });
 
