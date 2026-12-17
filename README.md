@@ -1,4 +1,4 @@
-# Whoop Sim v5
+# Whoop Sim v6
 
 Local, offline browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
@@ -50,6 +50,15 @@ No installs, no admin rights, and no build step required.
   3. Plug the USB-C cable into your PC, then **power on the controller** (short press, then press and hold until the battery LEDs chime on).
   4. Open **Settings** (`O` or `Tab`) -> **Controller** and run the **Bind Sticks Wizard** to map and save your sticks.
   5. If the controller does not appear in the gamepad list (or axes stay stuck in Chrome/Edge), click **Connect DJI (WebHID 0x2ca3)** in Chrome or Edge and select the DJI device in the browser prompt.
+
+## What Is New in v6
+
+- **Fast Graphics Tier (Default) & Clean Flight View**:
+  - Defaults to a **Fast** graphics tier engineered for Windows laptops and integrated GPUs: `scene.fog` disabled, dust/rain/snow/mist/wind-streak particle fields skipped, storm lightning off, physics wind off, FPV static-noise canvas hidden, shadow maps off, antialias off on boot, and pixel ratio capped at `1`.
+  - Switch **Settings (`O`) -> Flight -> Graphics** to **Full** anytime to restore fog, weather particles, wind gusts, `PCFShadowMap` shadows, FPV static canvas, and pixel ratio up to `1.5` (antialias updates on reload).
+  - **Clean Flight View**: Both the flight HUD panel and Blackbox OSD start hidden so only the FPV reticle stays in your sight picture. Press **`I`** in flight to toggle the flight HUD panel, **`K`** to toggle Blackbox OSD, and **`O` / `B` / `V` / `F`** to open Settings, Track Editor, Replay, or Photo Mode directly.
+  - **AgX Tone Mapping**: Switched `WebGLRenderer` from ACES Filmic to `THREE.AgXToneMapping` on vendored Three.js r187.
+  - **Clean v5 -> v6 Migration**: `whoop_sim_v6_settings` migrates saved v5/v4/v3/v2 preferences while applying Fast tier and hidden HUD defaults once; your subsequent v6 edits persist and older keys remain untouched.
 
 ## What Is New in v5
 
@@ -131,7 +140,7 @@ No installs, no admin rights, and no build step required.
 | D-pad Down (Btn 13) | Open In-Game Track Editor (sticks fly camera, D-pad moves/rotates, Cross adds gate, Circle toggles Move/Rotate, Options tests race) |
 | D-pad Right (Btn 15) | Toggle Betaflight Blackbox Telemetry OSD |
 
-## Keyboard Fallback & v5 Shortcuts
+## Keyboard Fallback & v6 Shortcuts
 
 | Key | Function |
 | --- | --- |
@@ -143,6 +152,7 @@ No installs, no admin rights, and no build step required.
 | `R` | Reset drone to launch pad |
 | `T` or `Backspace` | Restart course |
 | `C` | Cycle camera (FPV, Chase, Orbit) |
+| `I` | Toggle flight HUD panel (hidden by default; not active in Editor or Photo Mode) |
 | `P` or `Esc` | Pause / Resume |
 | `O` or `Tab` | Open / Close Settings (`Q` / `E` switches tabs) |
 | `G` | Toggle Flight School checklist |

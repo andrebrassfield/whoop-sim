@@ -1,4 +1,4 @@
-// Tabbed Controller + Keyboard + Mouse navigable Settings panel for Whoop Sim v5.
+// Tabbed Controller + Keyboard + Mouse navigable Settings panel for Whoop Sim v6.
 // Tabs: Flight, Controller (Bind Sticks Wizard + DJI WebHID + Live Raw Debug),
 //       Race & Ghosts (Friend Ghost Share Codes + Medals + Top-5 Leaderboard),
 //       Freestyle (Per-Map Freestyle Leaderboard + 7-Trick Bag + Free Flight Pad),
@@ -48,6 +48,7 @@ export class SettingsUI {
     onSelectCourse,
     onApplyMap,
     onApplyWeather,
+    onApplyGraphicsTier,
     onApplyDrone,
   }) {
     this.settings = settings;
@@ -65,6 +66,7 @@ export class SettingsUI {
     this.onSelectCourse = onSelectCourse || null;
     this.onApplyMap = onApplyMap || null;
     this.onApplyWeather = onApplyWeather || null;
+    this.onApplyGraphicsTier = onApplyGraphicsTier || null;
     this.onApplyDrone = onApplyDrone || null;
 
     this.overlay = document.getElementById('settings-overlay');
@@ -126,10 +128,20 @@ export class SettingsUI {
           },
         },
         {
+          key: 'graphicsTier',
+          label: 'Graphics',
+          type: 'choice',
+          options: [
+            { value: 'fast', label: 'Fast' },
+            { value: 'full', label: 'Full' },
+          ],
+          desc: () => 'Fast drops fog, wind, and weather effects and caps resolution for weak GPUs.',
+        },
+        {
           key: 'windEnabled',
           label: 'Wind & Gusts',
           type: 'bool',
-          desc: () => 'Per-map outdoor wind gusts, altitude shear, and structural eddy turbulence.',
+          desc: () => 'Per-map outdoor wind gusts, altitude shear, and structural eddy turbulence. Gusts apply only on Full graphics.',
         },
         {
           key: 'motorLag',
@@ -1582,6 +1594,8 @@ export class SettingsUI {
         this.onApplyMap(next.value);
       } else if (row.key === 'weatherMode' && this.onApplyWeather) {
         this.onApplyWeather(next.value);
+      } else if (row.key === 'graphicsTier' && this.onApplyGraphicsTier) {
+        this.onApplyGraphicsTier(next.value);
       } else {
         this.settings.set(row.key, next.value);
       }

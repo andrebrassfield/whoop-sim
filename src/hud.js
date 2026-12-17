@@ -1,8 +1,7 @@
-// Dark aviation telemetry HUD controller for Whoop Sim v5:
-// Preserves all v1-v4 HUD elements, adds Freestyle trick combo feed & session score
-// readout, cosmetic LiPo battery sag, distance link quality, lightweight 2D canvas
-// FPV analog static burst/distance snow, medal badge, gate-pass split flash,
-// Replay scrub-bar updates, and Photo Mode HUD hiding.
+// Dark aviation telemetry HUD controller for Whoop Sim v6:
+// Preserves all v1-v5 HUD elements, supports hiding the flight HUD cleanly via I
+// without deleting nodes, hides the FPV static-noise canvas on Fast tier, and
+// manages Freestyle combo feed, battery sag, link quality, Replay, and Photo Mode.
 
 import { getDroneClass } from './config.js';
 import { getMapDef } from './maps.js';
@@ -176,6 +175,12 @@ export class HudController {
     }
     if (this.elHud) {
       this.elHud.classList.toggle('hud-osd-active', osdOn);
+      this.elHud.hidden = !settings.showFlightHud;
+    }
+    if (this.elStaticCanvas) {
+      const isFast = settings.graphicsTier !== 'full';
+      this.elStaticCanvas.hidden = isFast;
+      if (isFast) this.elStaticCanvas.style.opacity = '0';
     }
   }
 
@@ -236,12 +241,21 @@ export class HudController {
     activeCourseName,
     audioMuted,
   }) {
-    // Photo Mode, Replay, and Track Editor hide the main flight HUD cleanly
-    const hideMainHud = Boolean(photoMode || replay?.active || editorActive);
+    // Photo Mode, Replay, Track Editor, and showFlightHud=false hide the main flight HUD cleanly
+    const showFlightHud = Boolean(settings?.showFlightHud);
+    const hideMainHud = Boolean(photoMode || replay?.active || editorActive || !showFlightHud);
     if (this.elHud) this.elHud.hidden = hideMainHud;
     if (this.elPhotoOverlay) this.elPhotoOverlay.hidden = !photoMode;
     if (this.elPhotoToolbar) this.elPhotoToolbar.hidden = Boolean(photoHudHidden);
     if (this.elReplayOverlay) this.elReplayOverlay.hidden = !replay?.active;
+
+    const isFastTier = settings?.graphicsTier !== 'full';
+    if (this.elStaticCanvas) {
+      this.elStaticCanvas.hidden = isFastTier;
+      if (isFastTier && this.elStaticCanvas.style.opacity !== '0') {
+        this.elStaticCanvas.style.opacity = '0';
+      }
+    }
 
     if (editorActive) {
       if (this.elCrosshair) this.elCrosshair.hidden = true;
@@ -299,7 +313,11 @@ export class HudController {
     }
 
     // Decay FPV static burst & split flash
-    this.staticBurst = Math.max(0, this.staticBurst - dt * 1.85);
+    if (isFastTier) {
+      this.staticBurst = 0;
+    } else {
+      this.staticBurst = Math.max(0, this.staticBurst - dt * 1.85);
+    }
     if (this.splitFlashTimer > 0) {
       this.splitFlashTimer = Math.max(0, this.splitFlashTimer - dt);
       if (this.splitFlashTimer <= 0 && this.elSplitFlash) {
@@ -307,10 +325,10 @@ export class HudController {
       }
     }
 
-    // Distance static + crash static overlay (only in FPV or on crash burst)
+    // Distance static + crash static overlay (Full tier only; static canvas hidden on Fast tier)
     let distStatic = 0;
     let lqPct = 99;
-    if (settings.hudDistanceStatic) {
+    if (settings.hudDistanceStatic && (!isFastTier || showFlightHud)) {
       const dist = physics.distanceFromLaunch || 0;
       const mapDef = getMapDef(settings.mapId);
       const span = Math.max(
@@ -321,12 +339,35 @@ export class HudController {
         ) * 0.72
       );
       const ratio = Math.max(0, Math.min(1, (dist - span * 0.35) / (span * 0.65)));
-      distStatic = cameraMode === 'fpv' ? ratio * ratio * 0.32 : 0;
+      distStatic = !isFastTier && cameraMode === 'fpv' ? ratio * ratio * 0.32 : 0;
       lqPct = Math.max(42, Math.round(99 - ratio * 46));
     }
-    const burstLevel = settings.crashFxEnabled ? this.staticBurst : 0;
-    const totalStatic = paused || settingsOpen ? 0 : Math.min(0.88, Math.max(distStatic, burstLevel));
-    this._drawStaticOverlay(dt, totalStatic);
+    if (!isFastTier) {
+      const burstLevel = settings.crashFxEnabled ? this.staticBurst : 0;
+      const totalStatic = paused || settingsOpen ? 0 : Math.min(0.88, Math.max(distStatic, burstLevel));
+      this._drawStaticOverlay(dt, totalStatic);
+    }
+
+    if (this.elCrosshair) {
+      this.elCrosshair.hidden = cameraMode !== 'fpv' || paused || settingsOpen;
+    }
+
+    if (!showFlightHud) {
+      // Status banner and pause overlay stay outside #hud
+      if (physics.crashed) {
+        const target = race.lapRunning && race.lastPassedGateIndex >= 0 ? 'last gate' : 'pad';
+        this.elBanner.textContent = `Crashed, respawning at ${target} (${physics.autoResetTimer.toFixed(1)}s) or press R`;
+        this.elBanner.classList.add('visible', 'warn');
+      } else if (race.flashTimer > 0 && race.lastEventText) {
+        this.elBanner.textContent = race.lastEventText;
+        this.elBanner.classList.add('visible');
+        this.elBanner.classList.remove('warn');
+      } else {
+        this.elBanner.classList.remove('visible', 'warn');
+      }
+      this.elPause.hidden = !paused || settingsOpen;
+      return;
+    }
 
     // Connection chip
     const connText = inputState.controllerName;
@@ -349,9 +390,6 @@ export class HudController {
     if (camLabel !== this._lastCam) {
       this._lastCam = camLabel;
       this.elCamera.textContent = camLabel;
-    }
-    if (this.elCrosshair) {
-      this.elCrosshair.hidden = cameraMode !== 'fpv' || paused || settingsOpen;
     }
 
     // Map & Drone pills (star marks custom Track Editor course!)

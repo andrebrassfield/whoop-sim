@@ -1,4 +1,4 @@
-// Central tunable configuration for Whoop Sim v5.
+// Central tunable configuration for Whoop Sim v6.
 // Preserves v1/v2/v3 proven defaults for the 75mm Whoop class and expands to 5 drone
 // classes (including 7-Inch Long Range and X8 CineLifter), Betaflight rates presets,
 // per-class throttle punch & spool profiles, wind toggle, and motor lag options.
@@ -473,12 +473,13 @@ export function getDroneClass(id) {
   return DRONE_CLASSES[id] || DRONE_CLASSES.whoop;
 }
 
-// Default settings match v1/v2 proven values while enabling v3 cosmetic HUD and ambience.
+// Default settings match v1/v2 flight tuning while defaulting v6 to the Fast graphics tier.
 export const DEFAULT_SETTINGS = {
   mapId: 'neon-bando',
   droneId: 'whoop',
   spawnMode: 'race', // 'race' | 'free'
   weatherMode: 'standard', // 'standard' | 'alternate' (snow or storm on outdoor maps)
+  graphicsTier: 'fast', // 'fast' | 'full'
   windEnabled: true,
   motorLag: 'off', // 'off' | 'subtle' | 'realistic'
   ratesPreset: 'class', // 'class' | 'betaflight' | 'pro-race' | 'pro-freestyle' | 'cinematic' | 'custom'
@@ -497,10 +498,11 @@ export const DEFAULT_SETTINGS = {
   audioVolume: 0.6,
   ambienceVolume: 0.45,
   audioMuted: false,
+  showFlightHud: false,
   showSchool: true,
   hudBatterySag: true,
   hudDistanceStatic: true,
   crashFxEnabled: true,
-  blackboxOsdEnabled: true,
+  blackboxOsdEnabled: false,
   blackboxOsdOpacity: 0.85,
 };

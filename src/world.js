@@ -277,6 +277,7 @@ export class WorldManager {
     this.lightningTimer = 4.5;
     this.lightningFlash = 0;
     this.currentWeatherMode = 'standard';
+    this.currentGraphicsTier = 'fast';
 
     // Pre-allocated pooled 3D crash debris (1 InstancedMesh draw call, zero per-frame allocs)
     this.debrisInst = null;
@@ -371,7 +372,7 @@ export class WorldManager {
     this.friendGhostRoot.add(this.friendGhost.group);
   }
 
-  loadMap(mapDef, { weatherMode = 'standard', courseGates = null, courseSpawn = null } = {}) {
+  loadMap(mapDef, { weatherMode = 'standard', graphicsTier = 'fast', courseGates = null, courseSpawn = null } = {}) {
     if (this.mapGroup) {
       this.scene.remove(this.mapGroup);
       disposeObjectTree(this.mapGroup, this.sharedResources);
@@ -380,6 +381,8 @@ export class WorldManager {
 
     this.currentMapDef = mapDef;
     this.currentWeatherMode = weatherMode === 'alternate' && mapDef.altWeather ? 'alternate' : 'standard';
+    this.currentGraphicsTier = graphicsTier === 'full' ? 'full' : 'fast';
+    const isFast = this.currentGraphicsTier === 'fast';
     this.colliders = [];
     this.staticColliders = [];
     this.gateColliders = [];
@@ -415,7 +418,7 @@ export class WorldManager {
         : mapDef.atmosphere;
     this.baseBgColor.setHex(atm.bg);
     this.scene.background = new THREE.Color(atm.bg);
-    this.scene.fog = new THREE.Fog(atm.fogColor, atm.fogNear, atm.fogFar);
+    this.scene.fog = isFast ? null : new THREE.Fog(atm.fogColor, atm.fogNear, atm.fogFar);
 
     // 1 hemi + subtle ambient + 1 key directional shadow light
     const hemi = new THREE.HemisphereLight(atm.hemiSky, atm.hemiGround, atm.hemiIntensity);
@@ -431,7 +434,7 @@ export class WorldManager {
 
     const dirLight = new THREE.DirectionalLight(atm.dirColor, atm.dirIntensity);
     dirLight.position.set(...atm.dirPos);
-    dirLight.castShadow = true;
+    dirLight.castShadow = !isFast;
     dirLight.shadow.mapSize.set(1024, 1024);
     const shadowHalf = Math.max(width, depth) * 0.55;
     dirLight.shadow.camera.near = 1;
@@ -444,7 +447,7 @@ export class WorldManager {
     root.add(dirLight);
     this.dirLight = dirLight;
     this.baseDirIntensity = atm.dirIntensity;
-    this.lightningActive = Boolean(atm.lightning);
+    this.lightningActive = !isFast && Boolean(atm.lightning);
     this.lightningTimer = 3.8;
     this.lightningFlash = 0;
 
@@ -538,41 +541,43 @@ export class WorldManager {
       this._buildGlowPoints(root, mapDef.glowLights);
     }
 
-    // 7. Atmospheric weather layers (1 draw call each)
+    // 7. Atmospheric weather layers (1 draw call each; skipped on Fast tier)
     if (atm.stars) {
       root.add(createStarfield(165, 500, this.sharedGlowTex));
     }
-    if (atm.dustCount) {
-      this.dustPoints = createDustField(b, atm.dustCount, atm.dustColor, 0.14, this.sharedGlowTex);
-      root.add(this.dustPoints);
-    }
-    if (atm.rain) {
-      this.rainLines = createRainField(b, atm.rain.count, atm.rain.color);
-      root.add(this.rainLines);
-    }
-    if (atm.snow) {
-      this.snowPoints = createSnowField(
-        b,
-        atm.snow.count,
-        atm.snow.color,
-        atm.snow.size || 0.26,
-        this.sharedGlowTex
-      );
-      root.add(this.snowPoints);
-    }
-    if (atm.mist) {
-      this.mistPoints = createMistField(
-        b,
-        atm.mist.count,
-        atm.mist.color,
-        atm.mist.maxHeight,
-        this.sharedGlowTex
-      );
-      root.add(this.mistPoints);
-    }
-    if (atm.windStreaks && mapDef.wind) {
-      this.windLines = createWindStreakField(b, 140, mapDef.wind.base, 0x99c6ff);
-      root.add(this.windLines);
+    if (!isFast) {
+      if (atm.dustCount) {
+        this.dustPoints = createDustField(b, atm.dustCount, atm.dustColor, 0.14, this.sharedGlowTex);
+        root.add(this.dustPoints);
+      }
+      if (atm.rain) {
+        this.rainLines = createRainField(b, atm.rain.count, atm.rain.color);
+        root.add(this.rainLines);
+      }
+      if (atm.snow) {
+        this.snowPoints = createSnowField(
+          b,
+          atm.snow.count,
+          atm.snow.color,
+          atm.snow.size || 0.26,
+          this.sharedGlowTex
+        );
+        root.add(this.snowPoints);
+      }
+      if (atm.mist) {
+        this.mistPoints = createMistField(
+          b,
+          atm.mist.count,
+          atm.mist.color,
+          atm.mist.maxHeight,
+          this.sharedGlowTex
+        );
+        root.add(this.mistPoints);
+      }
+      if (atm.windStreaks && mapDef.wind) {
+        this.windLines = createWindStreakField(b, 140, mapDef.wind.base, 0x99c6ff);
+        root.add(this.windLines);
+      }
     }
 
     // 8. Moving environment pieces (fans, cranes, monorail, traffic, signs, radar, jumbotron, birds)
@@ -1603,9 +1608,10 @@ export class WorldManager {
 
   updateAtmosphere(dt) {
     this.simTime += dt;
+    const isFullTier = this.currentGraphicsTier === 'full';
 
-    // 1. Dust motes gentle swirl
-    if (this.dustPoints) {
+    // 1. Dust motes gentle swirl (Full tier only)
+    if (isFullTier && this.dustPoints) {
       this.dustPoints.rotation.y += dt * 0.014;
     }
 
@@ -1615,8 +1621,8 @@ export class WorldManager {
       this.waterTex.offset.y = (this.waterTex.offset.y + dt * 0.011) % 1;
     }
 
-    // 3. Falling rain streaks in-place buffer update
-    if (this.rainLines) {
+    // 3. Falling rain streaks in-place buffer update (Full tier only)
+    if (isFullTier && this.rainLines) {
       const posAttr = this.rainLines.geometry.getAttribute('position');
       const arr = posAttr.array;
       const { speeds, bounds, streakLen, slantX } = this.rainLines.userData;
@@ -1633,8 +1639,8 @@ export class WorldManager {
       posAttr.needsUpdate = true;
     }
 
-    // 3b. Falling snow particles in-place update
-    if (this.snowPoints) {
+    // 3b. Falling snow particles in-place update (Full tier only)
+    if (isFullTier && this.snowPoints) {
       const posAttr = this.snowPoints.geometry.getAttribute('position');
       const arr = posAttr.array;
       const { speeds, phases, bounds } = this.snowPoints.userData;
@@ -1659,9 +1665,9 @@ export class WorldManager {
       posAttr.needsUpdate = true;
     }
 
-    // 3c. Storm lightning flash envelope (outdoor storm alternate weather)
+    // 3c. Storm lightning flash envelope (outdoor storm alternate weather, Full tier only)
     let lightningTriggered = false;
-    if (this.lightningActive && this.dirLight) {
+    if (isFullTier && this.lightningActive && this.dirLight) {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
         this.lightningFlash = 1.0;
@@ -1685,8 +1691,8 @@ export class WorldManager {
       }
     }
 
-    // 4. Drifting low-lying quarry / factory mist
-    if (this.mistPoints) {
+    // 4. Drifting low-lying quarry / factory mist (Full tier only)
+    if (isFullTier && this.mistPoints) {
       const posAttr = this.mistPoints.geometry.getAttribute('position');
       const arr = posAttr.array;
       const { drift, bounds } = this.mistPoints.userData;
@@ -1700,8 +1706,8 @@ export class WorldManager {
       posAttr.needsUpdate = true;
     }
 
-    // 5. Sweeping rooftop wind streaks
-    if (this.windLines) {
+    // 5. Sweeping rooftop wind streaks (Full tier only)
+    if (isFullTier && this.windLines) {
       const posAttr = this.windLines.geometry.getAttribute('position');
       const arr = posAttr.array;
       const { speeds, bounds, dirX, dirZ, dx, dz } = this.windLines.userData;

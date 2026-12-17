@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Whoop Sim v5</title>
+  <title>Whoop Sim v6</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/styles.css">
   <script type="importmap">
@@ -17,7 +17,7 @@
 </head>
 <body>
   <canvas id="sim-canvas" aria-label="FPV tinywhoop and freestyle flight simulator"></canvas>
-  <canvas id="fpv-static-canvas" width="160" height="90" aria-hidden="true"></canvas>
+  <canvas id="fpv-static-canvas" width="160" height="90" aria-hidden="true" hidden></canvas>
   <div id="split-flash-overlay" aria-hidden="true"></div>
 
   <div id="fpv-reticle" aria-hidden="true"></div>
@@ -27,7 +27,7 @@
     <span id="map-loading-text">Loading map...</span>
   </div>
 
-  <div id="hud">
+  <div id="hud" hidden>
     <div class="hud-row top">
       <div class="hud-left-col">
         <div class="hud-group">
@@ -57,7 +57,7 @@
             FS 0
           </button>
           <button id="hud-osd-btn" class="chip chip-btn chip-accent" type="button" title="Toggle Blackbox Telemetry OSD (K or D-pad Right)">
-            OSD ON
+            OSD OFF
           </button>
           <button id="hud-replay-btn" class="chip chip-btn" type="button" title="Flight Replay Viewer (V)">
             REPLAY
@@ -147,7 +147,7 @@
       </div>
 
       <div class="hint-chip">
-        Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | OSD: K | Editor: B | Progress: L | Replay: V | Photo: F | Audio: M
+        HUD: I | Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | OSD: K | Editor: B | Progress: L | Replay: V | Photo: F | Audio: M
       </div>
     </div>
   </div>
@@ -175,7 +175,7 @@
       <span id="replay-time" class="replay-time">00.0s / 00.0s</span>
       <button id="btn-replay-speed" class="chip chip-btn" type="button">1.0x</button>
       <button id="btn-replay-cam" class="chip chip-btn" type="button">CHASE</button>
-      <button id="btn-replay-osd" class="chip chip-btn chip-accent" type="button" title="Toggle Blackbox OSD (K)">OSD ON</button>
+      <button id="btn-replay-osd" class="chip chip-btn chip-accent" type="button" title="Toggle Blackbox OSD (K)">OSD OFF</button>
       <button id="btn-replay-exit" class="chip chip-btn" type="button">Exit (V)</button>
     </div>
   </div>
@@ -265,7 +265,7 @@
         <div><strong>D-pad Right / K</strong></div><div>Toggle Blackbox Telemetry OSD</div>
         <div><strong>L / V / F</strong></div><div>Progression / Replay / Photo Mode</div>
         <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
-        <div><strong>M / G</strong></div><div>Mute audio / Toggle School</div>
+        <div><strong>M / G / I</strong></div><div>Mute audio / School / Flight HUD</div>
       </div>
       <div class="pause-actions">
         <button id="btn-resume" type="button">Resume</button>

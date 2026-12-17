@@ -54,6 +54,7 @@ export class DronePhysics {
     this.punchBoost = 0;
     this.punchPop = 0;
     this.windEnabled = true;
+    this.graphicsTier = 'fast';
     this.motorLag = 'off'; // 'off' | 'subtle' | 'realistic'
     this.propwashIntensity = 0;
     this.nearStructureFactor = 0;
@@ -150,6 +151,7 @@ export class DronePhysics {
     this.rateOverrides.yawMax = settings.yawMax;
     this.rateOverrides.expo = settings.expo;
     this.windEnabled = settings.windEnabled !== false;
+    this.graphicsTier = settings.graphicsTier === 'full' ? 'full' : 'fast';
     this.motorLag = ['off', 'subtle', 'realistic'].includes(settings.motorLag)
       ? settings.motorLag
       : 'off';
@@ -545,7 +547,7 @@ export class DronePhysics {
 
     this._windVec.set(0, 0, 0);
     this.currentWindStrength = 0;
-    if (this.windEnabled && this.wind && !this.grounded) {
+    if (this.graphicsTier === 'full' && this.windEnabled && this.wind && !this.grounded) {
       const altFactor = Math.min(1.4, 0.42 + Math.max(0, this.position.y) * 0.075);
       const shelter = 1 - nearStruct * 0.45;
       const gust =

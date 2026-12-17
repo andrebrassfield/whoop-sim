@@ -133,6 +133,7 @@ export class InputManager {
       toggleEditor: false,
       openProgress: false,
       toggleBlackboxOsd: false,
+      toggleFlightHud: false,
     };
 
     this.pendingEditor = {
@@ -569,6 +570,7 @@ export class InputManager {
       else if (code === 'KeyB') this.pendingActions.toggleEditor = true;
       else if (code === 'KeyL') this.pendingActions.openProgress = true;
       else if (code === 'KeyK') this.pendingActions.toggleBlackboxOsd = true;
+      else if (code === 'KeyI') this.pendingActions.toggleFlightHud = true;
     }
 
     this.keys.add(code);

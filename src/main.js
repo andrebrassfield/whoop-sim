@@ -1,9 +1,10 @@
-// Main entry point for Whoop Sim v5:
-// Wires Three.js renderer, 8 dynamic maps with alternate outdoor snow/storm weather,
-// in-game Track Editor with custom courses & WS4C1 share codes, 5 drone classes,
-// 120 Hz physics with propwash/turbulence, unified freestyle trick engine & combo scoring,
-// Betaflight-style Blackbox telemetry OSD synced to 60s Replay, Bind Sticks + WebHID,
-// Top-5 race & freestyle leaderboards, medals + Career Progression, dual ghosts,
+// Main entry point for Whoop Sim v6:
+// Wires Three.js WebGLRenderer (AgX tone mapping, Fast/Full graphics tiers),
+// 8 dynamic maps with alternate outdoor snow/storm weather, in-game Track Editor
+// with custom courses & WS4C1 share codes, 5 drone classes, 120 Hz physics,
+// unified freestyle trick engine & combo scoring, toggleable flight HUD (I),
+// Betaflight-style Blackbox telemetry OSD (K) synced to 60s Replay, Bind Sticks +
+// WebHID, Top-5 leaderboards, medals + Career Progression, dual ghosts,
 // 8-milestone Flight School, Photo Mode, crash debris/FX, and procedural audio.
 
 import * as THREE from 'three';
@@ -28,21 +29,31 @@ import { TrackEditor } from './editor.js';
 
 window.__WHOOP_SIM_BOOTED = true;
 
+const settings = new SettingsManager(MAP_ORDER);
+const initialFastTier = settings.get('graphicsTier') !== 'full';
+const rendererAntialiasOnBoot = !initialFastTier;
+
 const canvas = document.getElementById('sim-canvas');
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: rendererAntialiasOnBoot,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.08;
 
+function applyRendererGraphicsTier(tier) {
+  const isFast = tier !== 'full';
+  renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = !isFast;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.needsUpdate = true;
+}
+applyRendererGraphicsTier(settings.get('graphicsTier'));
+
 const scene = new THREE.Scene();
-const settings = new SettingsManager(MAP_ORDER);
 const courseStore = new CourseStore();
 const audio = new AudioEngine();
 const world = new WorldManager(scene);
@@ -68,6 +79,7 @@ const initialMap = getMapDef(settings.get('mapId'));
 let activeCourse = courseStore.getActiveCourseResolved(initialMap);
 const initialBuilt = world.loadMap(initialMap, {
   weatherMode: settings.get('weatherMode'),
+  graphicsTier: settings.get('graphicsTier'),
   courseGates: activeCourse.gates,
   courseSpawn: activeCourse.spawn,
 });
@@ -154,9 +166,12 @@ function getEffectiveWind(mapDef, weatherMode) {
 function loadMapSync(activeMap, droneId) {
   exitSpecialModes();
   const weatherMode = settings.get('weatherMode');
+  const graphicsTier = settings.get('graphicsTier');
+  applyRendererGraphicsTier(graphicsTier);
   activeCourse = courseStore.getActiveCourseResolved(activeMap);
   const built = world.loadMap(activeMap, {
     weatherMode,
+    graphicsTier,
     courseGates: activeCourse.gates,
     courseSpawn: activeCourse.spawn,
   });
@@ -233,8 +248,17 @@ function applyMapImmediate(mapId) {
   }, 160);
 }
 
-function applyWeatherImmediate(mode) {
-  const cleanMode = mode === 'alternate' ? 'alternate' : 'standard';
+function applyWeatherImmediate(mode, tier = null) {
+  const cleanMode = mode
+    ? mode === 'alternate'
+      ? 'alternate'
+      : 'standard'
+    : settings.get('weatherMode');
+  const cleanTier = tier
+    ? tier === 'full'
+      ? 'full'
+      : 'fast'
+    : settings.get('graphicsTier');
   const activeMap = getMapDef(settings.get('mapId'));
   mapLoadToken += 1;
   const token = mapLoadToken;
@@ -247,19 +271,22 @@ function applyWeatherImmediate(mode) {
     pendingLoadingClearTimer = 0;
   }
 
-  const label =
-    cleanMode === 'alternate' && activeMap.altWeather
+  const label = tier
+    ? `${activeMap.name} (${cleanTier === 'full' ? 'Full' : 'Fast'})`
+    : cleanMode === 'alternate' && activeMap.altWeather
       ? activeMap.altWeather.label
       : `${activeMap.name} (Standard)`;
   setMapLoadingBanner(label);
 
   suppressSettingsWorldApply = true;
   try {
-    settings.set('weatherMode', cleanMode);
+    if (mode) settings.set('weatherMode', cleanMode);
+    if (tier) settings.set('graphicsTier', cleanTier);
   } finally {
     suppressSettingsWorldApply = false;
   }
 
+  physics.applySettings(settings.values);
   loadMapSync(activeMap, settings.get('droneId'));
   if (settingsUI?.open) settingsUI.render();
 
@@ -384,12 +411,16 @@ function applyAllSettings(changedKeys = null) {
   const vals = settings.values;
   const mapChanged = !changedKeys || changedKeys.includes('mapId');
   const weatherChanged = Boolean(changedKeys && changedKeys.includes('weatherMode'));
+  const graphicsChanged = Boolean(changedKeys && changedKeys.includes('graphicsTier'));
   const droneChanged = !changedKeys || changedKeys.includes('droneId');
   const spawnChanged = !changedKeys || changedKeys.includes('spawnMode');
 
   input.applySettings(vals);
   physics.applySettings(vals);
   cameraRig.applySettings(vals);
+  if (!changedKeys || graphicsChanged) {
+    applyRendererGraphicsTier(vals.graphicsTier);
+  }
   const activeMap = getMapDef(vals.mapId);
   audio.configure({
     droneId: vals.droneId,
@@ -404,7 +435,7 @@ function applyAllSettings(changedKeys = null) {
     world.setDroneClass(vals.droneId);
   }
 
-  if (mapChanged || weatherChanged) {
+  if (mapChanged || weatherChanged || graphicsChanged) {
     scheduleImmediateMapLoad(activeMap, vals.droneId);
   } else if (droneChanged || spawnChanged) {
     exitSpecialModes();
@@ -501,6 +532,9 @@ settingsUI = new SettingsUI({
   onApplyWeather: (mode) => {
     applyWeatherImmediate(mode);
   },
+  onApplyGraphicsTier: (tier) => {
+    applyWeatherImmediate(null, tier);
+  },
   onApplyDrone: (droneId) => {
     applyDroneImmediate(droneId);
   },
@@ -544,6 +578,18 @@ function handleRestartCourse() {
     settings.get('droneId'),
     settings.get('spawnMode')
   );
+}
+
+function toggleFlightHud() {
+  const next = !settings.get('showFlightHud');
+  settings.set('showFlightHud', next);
+  hud.syncContextChips({
+    settings: settings.values,
+    race,
+    tricks,
+    activeCourseName: activeCourse?.name || 'Official Course',
+  });
+  race.notifyBanner(next ? 'Flight HUD ON (I)' : 'Flight HUD OFF (I)', 1.1);
 }
 
 function toggleBlackboxOsd() {
@@ -654,6 +700,8 @@ function syncDroneVisuals(dt, poseSource) {
 function onResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const isFast = settings.get('graphicsTier') !== 'full';
+  renderer.setPixelRatio(isFast ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(w, h);
   cameraRig.resize(w, h);
 }
@@ -805,7 +853,7 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v5',
+  version: 'v6',
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
@@ -814,9 +862,34 @@ window.__WHOOP_SIM_STATE = () => ({
   worldDroneId: world.currentDroneId || null,
   weatherMode: settings.get('weatherMode'),
   worldWeatherMode: world.currentWeatherMode || 'standard',
+  graphicsTier: settings.get('graphicsTier'),
+  worldGraphicsTier: world.currentGraphicsTier || 'fast',
+  showFlightHud: settings.get('showFlightHud'),
   windEnabled: settings.get('windEnabled'),
+  physicsWindActive: physics.graphicsTier === 'full' && physics.windEnabled,
   motorLag: settings.get('motorLag'),
   ratesPreset: settings.get('ratesPreset'),
+  pixelRatio: renderer.getPixelRatio(),
+  antialiasOnBoot: rendererAntialiasOnBoot,
+  shadowMapEnabled: renderer.shadowMap.enabled,
+  shadowMapType: renderer.shadowMap.type,
+  toneMapping: renderer.toneMapping,
+  toneMappingName:
+    renderer.toneMapping === THREE.AgXToneMapping
+      ? 'AgXToneMapping'
+      : renderer.toneMapping === THREE.ACESFilmicToneMapping
+        ? 'ACESFilmicToneMapping'
+        : String(renderer.toneMapping),
+  toneMappingExposure: renderer.toneMappingExposure,
+  fogIsNull: scene.fog === null,
+  weatherObjects: {
+    dust: Boolean(world.dustPoints),
+    rain: Boolean(world.rainLines),
+    snow: Boolean(world.snowPoints),
+    mist: Boolean(world.mistPoints),
+    windStreaks: Boolean(world.windLines),
+    lightningActive: Boolean(world.lightningActive),
+  },
   courseId: activeCourse?.courseId || 'official',
   courseName: activeCourse?.name || 'Official Course',
   mode: physics.mode,
@@ -853,6 +926,10 @@ window.__WHOOP_SIM_STATE = () => ({
   setWeather: (mode) => {
     applyWeatherImmediate(mode);
   },
+  setGraphicsTier: (tier) => {
+    applyWeatherImmediate(null, tier);
+  },
+  toggleFlightHud: () => toggleFlightHud(),
   setDrone: (id) => {
     applyDroneImmediate(id);
   },
@@ -985,6 +1062,10 @@ function animate(now) {
         settingsUI.show();
         input.setMenuActive(true);
       }
+    }
+
+    if (actions.toggleFlightHud) {
+      toggleFlightHud();
     }
 
     if (actions.toggleSchool) {
