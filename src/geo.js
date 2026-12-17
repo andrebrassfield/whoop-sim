@@ -487,6 +487,164 @@ export function createWetAsphaltTexture(repeatX = 14, repeatY = 12) {
   return tex;
 }
 
+export function createSandstoneFloorTexture(repeatX = 14, repeatY = 12) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#7c432b';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 4421;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Sedimentary sandstone color bands
+  for (let y = 0; y < size; y += 6) {
+    const wave = Math.sin(y * 0.045) * 14 + (rand() - 0.5) * 10;
+    const r = Math.min(255, Math.max(0, Math.round(132 + wave)));
+    const g = Math.min(255, Math.max(0, Math.round(70 + wave * 0.55)));
+    const b = Math.min(255, Math.max(0, Math.round(44 + wave * 0.35)));
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.fillRect(0, y, size, 6);
+  }
+
+  // Dry desert grit, pebbles, and wind-blown ochre streaks
+  for (let i = 0; i < 1600; i += 1) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 1 + rand() * 4;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(235, 168, 108, 0.12)' : 'rgba(42, 18, 12, 0.16)';
+    ctx.fillRect(x, y, w, 1 + rand() * 2);
+  }
+
+  // Subtle winding dry-creek sand wash ribbon down the center
+  ctx.strokeStyle = 'rgba(214, 152, 98, 0.26)';
+  ctx.lineWidth = 42;
+  ctx.beginPath();
+  ctx.moveTo(size * 0.5, 0);
+  ctx.bezierCurveTo(size * 0.4, size * 0.33, size * 0.6, size * 0.66, size * 0.5, size);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function createSubwayFloorTexture(repeatX = 16, repeatY = 8) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Dark metro concrete + recessed track ballast
+  ctx.fillStyle = '#1b2029';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 7109;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Subway floor tiles
+  const step = 64;
+  ctx.strokeStyle = 'rgba(130, 150, 178, 0.14)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  // Grit & subtle oil sheen
+  ctx.fillStyle = 'rgba(255,255,255,0.03)';
+  for (let i = 0; i < 1200; i += 1) {
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  // Yellow tactile safety warning strips & brushed rail bands
+  ctx.fillStyle = 'rgba(245, 196, 52, 0.45)';
+  ctx.fillRect(0, size * 0.18, size, 12);
+  ctx.fillRect(0, size * 0.82 - 12, size, 12);
+
+  // Steel rail lines along track zones
+  ctx.fillStyle = 'rgba(180, 198, 224, 0.34)';
+  ctx.fillRect(0, size * 0.44, size, 6);
+  ctx.fillRect(0, size * 0.56, size, 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function createSubwayWallTexture(repeatX = 18, repeatY = 4) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#252c36';
+  ctx.fillRect(0, 0, size, size);
+
+  // Glossy ceramic subway tile brick pattern
+  const tileW = 32;
+  const tileH = 16;
+  ctx.strokeStyle = 'rgba(12, 16, 22, 0.65)';
+  ctx.lineWidth = 1.5;
+  for (let row = 0; row < size / tileH; row += 1) {
+    const y = row * tileH;
+    const offset = (row % 2) * (tileW * 0.5);
+    for (let x = -tileW; x < size + tileW; x += tileW) {
+      ctx.fillStyle = (row + Math.floor(x / tileW)) % 3 === 0 ? '#2b3440' : '#232a35';
+      ctx.fillRect(x + offset, y, tileW - 1, tileH - 1);
+      ctx.strokeRect(x + offset, y, tileW, tileH);
+    }
+  }
+
+  // Horizontal metro route color stripe (cyan + amber double band)
+  ctx.fillStyle = 'rgba(46, 230, 197, 0.52)';
+  ctx.fillRect(0, size * 0.44, size, 14);
+  ctx.fillStyle = 'rgba(245, 158, 66, 0.48)';
+  ctx.fillRect(0, size * 0.51, size, 6);
+
+  // Grime vignette at tunnel ceiling and floor
+  const grime = ctx.createLinearGradient(0, 0, 0, size);
+  grime.addColorStop(0.0, 'rgba(0,0,0,0.45)');
+  grime.addColorStop(0.25, 'rgba(0,0,0,0.0)');
+  grime.addColorStop(0.8, 'rgba(0,0,0,0.05)');
+  grime.addColorStop(1.0, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export function createNeonSignTexture(label = 'FPV', primary = '#2ee6c5', secondary = '#ff3d8b') {
   const w = 256;
   const h = 96;
@@ -631,6 +789,46 @@ export function createRainField(bounds, count = 520, color = 0x8cc8ff) {
   const lines = new THREE.LineSegments(geo, mat);
   lines.userData = { speeds, bounds, streakLen, slantX };
   return lines;
+}
+
+/**
+ * Single-draw-call falling snow particle field (updated in-place each frame).
+ */
+export function createSnowField(bounds, count = 640, color = 0xe8f4ff, size = 0.26, mapTex = null) {
+  const positions = new Float32Array(count * 3);
+  const speeds = new Float32Array(count);
+  const phases = new Float32Array(count);
+  let seed = 8842;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const w = bounds.maxX - bounds.minX;
+  const h = bounds.maxY - bounds.minY;
+  const d = bounds.maxZ - bounds.minZ;
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = bounds.minX + rand() * w;
+    positions[i * 3 + 1] = bounds.minY + rand() * h;
+    positions[i * 3 + 2] = bounds.minZ + rand() * d;
+    speeds[i] = 2.0 + rand() * 2.8;
+    phases[i] = rand() * Math.PI * 2;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color,
+    size,
+    map: mapTex || null,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.userData = { speeds, phases, bounds };
+  return pts;
 }
 
 /**

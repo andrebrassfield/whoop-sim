@@ -5,7 +5,7 @@
 // 8-milestone Flight School, 60s Replay viewer, Photo Mode, crash/gate FX, and audio.
 
 import * as THREE from 'three';
-import { DRONE_CLASS_ORDER, PHYSICS } from './config.js';
+import { DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
 import { MAP_ORDER, getMapDef } from './maps.js';
 import { SettingsManager } from './settings.js';
 import { InputManager } from './input.js';
@@ -52,7 +52,9 @@ const input = new InputManager({
 });
 
 const initialMap = getMapDef(settings.get('mapId'));
-const initialBuilt = world.loadMap(initialMap);
+const initialBuilt = world.loadMap(initialMap, {
+  weatherMode: settings.get('weatherMode'),
+});
 const initialSpawn =
   settings.get('spawnMode') === 'free' ? initialMap.freeSpawn : initialMap.launchPad;
 
@@ -94,9 +96,23 @@ function setMapLoadingBanner(mapName = '') {
   }
 }
 
+function getEffectiveWind(mapDef, weatherMode) {
+  if (!mapDef?.wind) return null;
+  if (weatherMode === 'alternate' && mapDef.altWeather?.windMult) {
+    const mult = mapDef.altWeather.windMult;
+    return {
+      ...mapDef.wind,
+      base: [mapDef.wind.base[0] * mult, (mapDef.wind.base[1] || 0) * mult, mapDef.wind.base[2] * mult],
+      gustAmp: (mapDef.wind.gustAmp || 1) * mult,
+    };
+  }
+  return mapDef.wind;
+}
+
 function loadMapSync(activeMap, droneId) {
   exitSpecialModes();
-  const built = world.loadMap(activeMap);
+  const weatherMode = settings.get('weatherMode');
+  const built = world.loadMap(activeMap, { weatherMode });
   cameraRig.setMap(activeMap);
   cameraRig.menuOrbitAngle = 0.45;
   physics.setWorld({
@@ -104,14 +120,16 @@ function loadMapSync(activeMap, droneId) {
     dynamicColliders: built.dynamicColliders,
     bounds: activeMap.bounds,
     spawn: getActiveSpawn(activeMap),
-    wind: activeMap.wind,
+    wind: getEffectiveWind(activeMap, weatherMode),
   });
   race.setContext({ gates: built.gates, mapId: activeMap.id, droneId });
   ghost.setContext(activeMap.id, droneId);
   replay.clear();
   input.resetKeyboardThrottle();
   world.updateGateHighlights(race.nextGateIndex, 0);
-  race.notifyBanner(`${activeMap.name} loaded`, 1.8);
+  const wLabel =
+    weatherMode === 'alternate' && activeMap.altWeather ? ` (${activeMap.altWeather.label})` : '';
+  race.notifyBanner(`${activeMap.name}${wLabel} loaded`, 1.8);
 }
 
 function scheduleImmediateMapLoad(activeMap, droneId) {
@@ -149,6 +167,7 @@ function exitSpecialModes() {
 function applyAllSettings(changedKeys = null) {
   const vals = settings.values;
   const mapChanged = !changedKeys || changedKeys.includes('mapId');
+  const weatherChanged = Boolean(changedKeys && changedKeys.includes('weatherMode'));
   const droneChanged = !changedKeys || changedKeys.includes('droneId');
   const spawnChanged = !changedKeys || changedKeys.includes('spawnMode');
 
@@ -169,7 +188,7 @@ function applyAllSettings(changedKeys = null) {
     world.setDroneClass(vals.droneId);
   }
 
-  if (mapChanged) {
+  if (mapChanged || weatherChanged) {
     scheduleImmediateMapLoad(activeMap, vals.droneId);
   } else if (droneChanged || spawnChanged) {
     exitSpecialModes();
@@ -581,6 +600,13 @@ function animate(now) {
         cameraRig.addTrauma(result.crashedNow ? 0.95 : result.impactStrength * 0.55);
         hud.triggerStaticBurst(result.crashedNow ? 0.92 : result.impactStrength * 0.42);
         audio.playCrashFx(result.impactStrength, result.crashedNow);
+        const cls = getDroneClass(settings.get('droneId'));
+        world.triggerCrashDebris(
+          physics.position,
+          physics.velocity,
+          result.crashedNow ? 1.0 : result.impactStrength,
+          cls.visual.accent
+        );
       }
 
       if (result.didAutoReset) {
@@ -638,7 +664,9 @@ function animate(now) {
 
     replay.record(frameDt, physics);
     ghost.updatePlayback(race.lapRunning, race.currentLapMs, world.ghost?.group, world.friendGhost?.group);
-    world.updateAtmosphere(frameDt);
+    const atmEv = world.updateAtmosphere(frameDt);
+    if (atmEv?.lightningTriggered) audio.playThunderRumble();
+    world.updateActiveGateProximity(physics.position, race.pulsePhase);
     syncDroneVisuals(frameDt, physics);
 
     audio.update({

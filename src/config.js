@@ -268,6 +268,7 @@ export const DEFAULT_SETTINGS = {
   mapId: 'neon-bando',
   droneId: 'whoop',
   spawnMode: 'race', // 'race' | 'free'
+  weatherMode: 'standard', // 'standard' | 'alternate' (snow or storm on outdoor maps)
   ghostEnabled: true,
   ghostMode: 'both', // 'both' | 'pb' | 'friend' | 'off'
   pitchRollCenter: DRONE_CLASSES.whoop.rates.pitchRollCenter,

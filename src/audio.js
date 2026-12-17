@@ -13,6 +13,8 @@ const AMBIENCE_PROFILES = {
   factory: { noiseFreq: 140, noiseQ: 1.2, noiseGain: 0.026, droneHz: 48, droneGain: 0.022, wave: 'sawtooth' },
   quarry: { noiseFreq: 860, noiseQ: 0.7, noiseGain: 0.026, droneHz: 110, droneGain: 0.007, wave: 'sine' },
   downtown: { noiseFreq: 1650, noiseQ: 0.55, noiseGain: 0.042, droneHz: 64, droneGain: 0.015, wave: 'triangle' },
+  canyon: { noiseFreq: 520, noiseQ: 1.9, noiseGain: 0.034, droneHz: 84, droneGain: 0.008, wave: 'sine' },
+  subway: { noiseFreq: 115, noiseQ: 1.1, noiseGain: 0.03, droneHz: 55, droneGain: 0.024, wave: 'sawtooth' },
 };
 
 export class AudioEngine {
@@ -377,5 +379,27 @@ export class AudioEngine {
     [523, 659, 784, 1046].forEach((hz, idx) => {
       this.playTone(hz, 0.16, 0.055, 'sine', idx * 0.075);
     });
+  }
+
+  playThunderRumble() {
+    if (!this.initialized || !this.ctx || !this.noiseBuffer || this.muted || this.ctx.state !== 'running') {
+      return;
+    }
+    const now = this.ctx.currentTime + 0.12;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(140, now);
+    lp.frequency.exponentialRampToValueAtTime(42, now + 1.35);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.085 * Math.max(0.25, this.ambienceVolume), now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 1.5);
   }
 }

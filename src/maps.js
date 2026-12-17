@@ -1,10 +1,12 @@
-// Six hand-authored procedural FPV maps for Whoop Sim v3:
-//   1. Neon Bando (expanded 2.4x, 18 gates, mezzanine dive, container canyon, fans & signs)
-//   2. Gym Whoop Nationals (expanded 2.3x, 18 gates, press box, jumbotron cube, corkscrew)
-//   3. Moonlit Rooftops (expanded 2.1x, 18 gates, twin-tower skybridge, radar, wind streaks)
-//   4. Abandoned Factory (expanded 2.25x, 18 gates, foundry bay, dual-silo gantry, bridge crane)
-//   5. Flooded Quarry (NEW, 20 gates, emerald water, terraced cliffs, cave arch, suspension bridge)
-//   6. Neon Downtown (NEW, 20 gates, night rain, moving monorail, hover traffic, neon alleys)
+// Eight hand-authored procedural FPV maps for Whoop Sim v4:
+//   1. Neon Bando (indoor warehouse, 18 gates, mezzanine dive, container canyon, fans & signs)
+//   2. Gym Whoop Nationals (indoor arena, 18 gates, press box, jumbotron cube, corkscrew)
+//   3. Moonlit Rooftops (outdoor twin-tower circuit, 18 gates, skybridge, radar, clear / snowfall)
+//   4. Abandoned Factory (indoor-outdoor foundry, 18 gates, dual-silo yard, bridge crane, dusk / storm)
+//   5. Flooded Quarry (outdoor canyon basin, 20 gates, emerald water, cave arch, misty / thunderstorm)
+//   6. Neon Downtown (outdoor cyberpunk streets, 20 gates, moving monorail, traffic, rain / blizzard)
+//   7. Red Rock Canyon (outdoor sandstone landscape, 20 gates, natural arch, mesa watchtower, sunset / storm)
+//   8. Subway Station (dense interior, 18 gates, central platform, express train, mezzanine concourse)
 
 function box(id, group, center, size, rot = null) {
   return { id, kind: 'box', group, center, size, rot };
@@ -438,8 +440,24 @@ function buildMoonlitRooftops() {
     bounds: { minX: -38, maxX: 38, minY: 0, maxY: 32, minZ: -32, maxZ: 32 },
     openCeiling: true,
     hasSkyline: true,
-    wind: { base: [1.7, 0, -0.9], gustAmp: 1.6, gustFreq: 0.45 },
+    wind: { base: [1.7, 0, -0.9], gustAmp: 1.6, gustFreq: 0.45, turbulence: 0.55 },
     medals: { gold: 46000, silver: 59000, bronze: 76000 },
+    altWeather: {
+      kind: 'snow',
+      label: 'Midnight Snowfall',
+      bg: 0x0b1526,
+      fogColor: 0x132238,
+      fogNear: 18,
+      fogFar: 118,
+      hemiSky: 0xb8d4f8,
+      hemiGround: 0x263448,
+      hemiIntensity: 1.12,
+      dirColor: 0xe6f2ff,
+      dirIntensity: 1.12,
+      snow: { count: 620, color: 0xeaf4ff, size: 0.28 },
+      windStreaks: true,
+      windMult: 1.3,
+    },
     atmosphere: {
       bg: 0x070c1a,
       fogColor: 0x0a1328,
@@ -589,8 +607,25 @@ function buildAbandonedFactory() {
     bounds: { minX: -36, maxX: 36, minY: 0, maxY: 20, minZ: -24, maxZ: 24 },
     openCeiling: true,
     indoorBounds: { minX: -36, maxX: 12, height: 17.5 },
-    wind: { base: [0.65, 0, 0.25], gustAmp: 0.45, gustFreq: 0.32 },
+    wind: { base: [0.65, 0, 0.25], gustAmp: 0.45, gustFreq: 0.32, turbulence: 0.32 },
     medals: { gold: 43000, silver: 55000, bronze: 72000 },
+    altWeather: {
+      kind: 'storm',
+      label: 'Foundry Storm',
+      bg: 0x0d1018,
+      fogColor: 0x141824,
+      fogNear: 18,
+      fogFar: 86,
+      hemiSky: 0x7b92b8,
+      hemiGround: 0x28201e,
+      hemiIntensity: 0.88,
+      dirColor: 0xb8ceff,
+      dirIntensity: 0.72,
+      rain: { count: 660, color: 0x9ac4ff },
+      mist: { color: 0x8ea2b8, count: 120, maxHeight: 5.5 },
+      lightning: true,
+      windMult: 1.7,
+    },
     atmosphere: {
       bg: 0x1b1920,
       fogColor: 0x221d21,
@@ -735,8 +770,25 @@ function buildFloodedQuarry() {
     ambience: 'quarry',
     bounds: { minX: -42, maxX: 42, minY: 0, maxY: 34, minZ: -34, maxZ: 34 },
     openCeiling: true,
-    wind: { base: [1.1, 0, 0.6], gustAmp: 1.1, gustFreq: 0.38 },
+    wind: { base: [1.1, 0, 0.6], gustAmp: 1.1, gustFreq: 0.38, turbulence: 0.44 },
     medals: { gold: 52000, silver: 66000, bronze: 86000 },
+    altWeather: {
+      kind: 'storm',
+      label: 'Quarry Thunderstorm',
+      bg: 0x08131a,
+      fogColor: 0x0e2029,
+      fogNear: 16,
+      fogFar: 96,
+      hemiSky: 0x6ea0b5,
+      hemiGround: 0x102830,
+      hemiIntensity: 0.84,
+      dirColor: 0xbfe0f5,
+      dirIntensity: 0.75,
+      rain: { count: 720, color: 0xa4dcff },
+      mist: { color: 0x6db4bc, count: 240, maxHeight: 7.0 },
+      lightning: true,
+      windMult: 1.65,
+    },
     atmosphere: {
       bg: 0x102028,
       fogColor: 0x162d36,
@@ -893,8 +945,25 @@ function buildNeonDowntown() {
     bounds: { minX: -41, maxX: 41, minY: 0, maxY: 34, minZ: -33, maxZ: 33 },
     openCeiling: true,
     hasSkyline: true,
-    wind: { base: [0.9, 0, -0.5], gustAmp: 0.8, gustFreq: 0.5 },
+    wind: { base: [0.9, 0, -0.5], gustAmp: 0.8, gustFreq: 0.5, turbulence: 0.42 },
     medals: { gold: 48000, silver: 62000, bronze: 80000 },
+    altWeather: {
+      kind: 'snow',
+      label: 'Cyber Blizzard',
+      bg: 0x0a1020,
+      fogColor: 0x121b30,
+      fogNear: 16,
+      fogFar: 98,
+      hemiSky: 0x9abcf7,
+      hemiGround: 0x2a1c3b,
+      hemiIntensity: 1.05,
+      dirColor: 0xd6e8ff,
+      dirIntensity: 1.0,
+      snow: { count: 720, color: 0xdcf0ff, size: 0.26 },
+      rain: null,
+      windStreaks: true,
+      windMult: 1.55,
+    },
     atmosphere: {
       bg: 0x060814,
       fogColor: 0x090d1f,
@@ -955,6 +1024,347 @@ function buildNeonDowntown() {
   };
 }
 
+function buildRedRockCanyon() {
+  const solids = [
+    // Launch timber deck overlooking the southern creek bed
+    box('canyon-launch-deck', 'wood', [-28.0, 0.35, 26.0], [7.5, 0.7, 7.5]),
+    box('canyon-launch-rim', 'accentAmber', [-28.0, 0.74, 26.0], [7.6, 0.1, 7.6]),
+
+    // West layered red-rock sandstone canyon walls (3 stepped strata tiers)
+    box('canyon-w-base', 'rockBase', [-42.5, 5.0, 0.0], [11.0, 10.0, 72.0]),
+    box('canyon-w-mid', 'rockRed', [-44.5, 14.5, -2.0], [7.0, 11.0, 64.0]),
+    box('canyon-w-top', 'rockOchre', [-45.8, 24.5, -4.0], [4.4, 10.0, 52.0]),
+
+    // East layered red-rock sandstone canyon walls
+    box('canyon-e-base', 'rockBase', [42.5, 5.5, 2.0], [11.0, 11.0, 70.0]),
+    box('canyon-e-mid', 'rockRed', [44.5, 16.0, 0.0], [7.0, 12.0, 62.0]),
+    box('canyon-e-top', 'rockOchre', [45.8, 26.5, -2.0], [4.4, 10.0, 50.0]),
+
+    // Giant Natural Sandstone Arch across the north canyon (wide open fly-through x:-11..11, y:0..12.5)
+    box('arch-w-leg', 'rockRed', [-24.0, 10.0, -24.0], [26.0, 20.0, 10.0]),
+    box('arch-e-leg', 'rockRed', [24.0, 10.0, -24.0], [26.0, 20.0, 10.0]),
+    box('arch-bridge', 'rockOchre', [0.0, 16.8, -24.0], [24.0, 6.4, 9.2]),
+    box('arch-cap-w', 'rockOchre', [-26.0, 23.0, -25.0], [20.0, 6.5, 8.0]),
+    box('arch-cap-e', 'rockOchre', [26.0, 23.0, -25.0], [20.0, 6.5, 8.0]),
+
+    // Southwest Watchtower Mesa + Timber Lookout Derrick (epic cliff-dive landmark!)
+    box('mesa-sw-base', 'rockBase', [-24.0, 4.5, 13.0], [13.0, 9.0, 12.0]),
+    box('mesa-sw-cap', 'rockOchre', [-24.0, 9.6, 13.0], [11.5, 1.4, 10.5]),
+    box('tower-leg-1', 'wood', [-26.5, 14.2, 10.5], [0.55, 7.8, 0.55]),
+    box('tower-leg-2', 'wood', [-21.5, 14.2, 10.5], [0.55, 7.8, 0.55]),
+    box('tower-leg-3', 'wood', [-26.5, 14.2, 15.5], [0.55, 7.8, 0.55]),
+    box('tower-leg-4', 'wood', [-21.5, 14.2, 15.5], [0.55, 7.8, 0.55]),
+    box('tower-deck', 'wood', [-24.0, 18.2, 13.0], [6.4, 0.45, 6.4]),
+    box('tower-beacon', 'accentCyan', [-24.0, 18.7, 13.0], [1.1, 0.5, 1.1]),
+
+    // Suspended Timber Footbridge spanning central canyon along z = 2.0 at y = 14.4
+    box('footbridge-deck', 'wood', [0.0, 14.4, 2.0], [68.0, 0.55, 3.0]),
+    box('footbridge-rail-n', 'accentAmber', [0.0, 15.2, 0.6], [67.0, 0.14, 0.14]),
+    box('footbridge-rail-s', 'accentAmber', [0.0, 15.2, 3.4], [67.0, 0.14, 0.14]),
+    box('footbridge-pylon-w', 'wood', [-20.0, 15.5, 2.0], [0.7, 12.0, 3.6]),
+    box('footbridge-pylon-e', 'wood', [20.0, 15.5, 2.0], [0.7, 12.0, 3.6]),
+
+    // Sculpted Hoodoo Sandstone Spires & Monolith Slalom Pillars
+    cyl('hoodoo-c-base', 'rockBase', [2.0, 4.0, -7.0], 2.2, 3.4, 8.0, 10),
+    cyl('hoodoo-c-cap', 'rockOchre', [2.0, 9.2, -7.0], 3.1, 2.0, 2.6, 10),
+
+    cyl('hoodoo-e-base', 'rockRed', [20.0, 5.5, -10.0], 2.4, 3.8, 11.0, 10),
+    cyl('hoodoo-e-cap', 'rockOchre', [20.0, 12.2, -10.0], 3.4, 2.2, 2.8, 10),
+
+    cyl('hoodoo-se-base', 'rockBase', [18.0, 4.5, 17.0], 2.6, 4.0, 9.0, 10),
+    cyl('hoodoo-se-cap', 'rockRed', [18.0, 10.2, 17.0], 3.5, 2.4, 2.6, 10),
+
+    cyl('hoodoo-w-base', 'rockRed', [-14.0, 4.0, -8.0], 1.8, 2.8, 8.0, 10),
+    cyl('hoodoo-w-cap', 'rockOchre', [-14.0, 9.0, -8.0], 2.5, 1.7, 2.2, 10),
+
+    // South Rim Red-Rock Buttes framing horizon
+    box('butte-s-w', 'rockBase', [-14.0, 4.0, 34.5], [22.0, 8.0, 6.0]),
+    box('butte-s-e', 'rockRed', [18.0, 5.5, 34.5], [28.0, 11.0, 6.0]),
+
+    // Canyon creek oasis rocky bank
+    box('creek-boulder-1', 'rockBase', [-4.0, 1.4, 18.0], [5.5, 2.8, 4.5]),
+    box('creek-boulder-2', 'rockRed', [7.5, 1.6, 11.0], [4.8, 3.2, 4.2]),
+  ];
+
+  const lightShafts = [
+    { pos: [0.0, 15.0, -16.0], rotZ: 0.34, radiusTop: 2.2, radiusBot: 7.0, height: 30.0, color: 0xffc882 },
+    { pos: [-16.0, 14.0, 2.0], rotZ: 0.32, radiusTop: 1.8, radiusBot: 5.8, height: 28.0, color: 0xffb36b },
+    { pos: [16.0, 14.0, 10.0], rotZ: 0.32, radiusTop: 1.8, radiusBot: 5.8, height: 28.0, color: 0xffc882 },
+  ];
+
+  const glowLights = [
+    { pos: [-24.0, 19.8, 13.0], color: 0x2ee6c5, scale: 4.0 },
+    { pos: [0.0, 11.5, -24.0], color: 0xffb36b, scale: 5.5 },
+    { pos: [-28.0, 2.4, 26.0], color: 0xffaa3b, scale: 3.4 },
+    { pos: [0.0, 15.6, 2.0], color: 0xffc478, scale: 4.4 },
+  ];
+
+  const movers = [
+    { type: 'fan', pos: [-24.0, 19.6, 10.0], radius: 1.4, axis: 'z', speed: 3.2, color: 0x2ee6c5 },
+    { type: 'soaringBird', center: [0, 26.0, -4], rx: 28, rz: 20, y: 26.0, speed: 0.34, color: 0x261712 },
+    { type: 'soaringBird', center: [8, 22.0, 6], rx: 20, rz: 16, y: 22.0, speed: -0.42, color: 0x362018 },
+  ];
+
+  return {
+    id: 'red-rock-canyon',
+    name: 'Red Rock Canyon',
+    shortName: 'CANYON',
+    subtitle: 'Golden-hour sandstone canyon with a natural rock arch, watchtower mesa dive, and hoodoo slalom.',
+    ambience: 'canyon',
+    bounds: { minX: -48, maxX: 48, minY: 0, maxY: 38, minZ: -38, maxZ: 38 },
+    openCeiling: true,
+    wind: { base: [1.9, 0, -1.1], gustAmp: 1.8, gustFreq: 0.42, turbulence: 0.55 },
+    medals: { gold: 56000, silver: 72000, bronze: 94000 },
+    atmosphere: {
+      bg: 0x2a1816,
+      fogColor: 0x45251e,
+      fogNear: 28,
+      fogFar: 175,
+      hemiSky: 0xffcfa0,
+      hemiGround: 0x522819,
+      hemiIntensity: 1.16,
+      dirColor: 0xffd194,
+      dirIntensity: 1.28,
+      dirPos: [-42, 46, -24],
+      dustColor: 0xffc994,
+      dustCount: 280,
+      windStreaks: true,
+    },
+    altWeather: {
+      kind: 'storm',
+      label: 'Canyon Storm',
+      bg: 0x18131d,
+      fogColor: 0x281c24,
+      fogNear: 18,
+      fogFar: 108,
+      hemiSky: 0xa68ca8,
+      hemiGround: 0x3b241c,
+      hemiIntensity: 0.85,
+      dirColor: 0xffd0b0,
+      dirIntensity: 0.72,
+      rain: { count: 680, color: 0xd9b89c },
+      dustColor: 0xe6a273,
+      dustCount: 340,
+      windStreaks: true,
+      lightning: true,
+      windMult: 1.65,
+    },
+    floorStyle: 'sandstone',
+    wallStyle: 'none',
+    palette: {
+      rockBase: { color: 0x6e3723, roughness: 0.94, metalness: 0.04 },
+      rockRed: { color: 0x9c4a2d, roughness: 0.92, metalness: 0.04 },
+      rockOchre: { color: 0xc46d3d, roughness: 0.9, metalness: 0.04 },
+      wood: { color: 0x593d26, roughness: 0.86, metalness: 0.05 },
+      accentCyan: { color: 0x2ee6c5, emissive: 0x199e87, emissiveIntensity: 0.95, roughness: 0.3 },
+      accentAmber: { color: 0xffb347, emissive: 0xc97416, emissiveIntensity: 0.95, roughness: 0.3 },
+    },
+    solids,
+    lightShafts,
+    glowLights,
+    movers,
+    gateSpec: { innerWidth: 3.8, innerHeight: 3.1, frameThickness: 0.16, frameDepth: 0.2 },
+    gateColors: [0x2ee6c5, 0xffaa3b, 0x52d6ff, 0xff5e7e],
+    launchPad: { x: -28.0, y: 0.72, z: 26.0, yaw: 0 },
+    freeSpawn: { x: -24.0, y: 10.4, z: 13.0, yaw: -0.7 },
+    orbitDefaultPos: { x: -6.0, y: 36.0, z: 54.0 },
+    orbitDefaultTarget: { x: 0, y: 8.0, z: 0 },
+    // 20-gate fast ridge-and-arch canyon course
+    gates: [
+      { id: 1, pos: [-33.0, 3.5, 14.0], normal: [-0.1, 0, -0.99] },
+      { id: 2, pos: [-31.0, 6.2, -2.0], normal: [0.35, 0.1, -0.93] },
+      { id: 3, pos: [-22.0, 7.0, -14.0], normal: [0.85, 0, -0.52] },
+      { id: 4, pos: [0.0, 7.2, -24.0], normal: [0.0, 0, -1.0] },
+      { id: 5, pos: [0.0, 12.0, -32.0], normal: [0.92, 0.18, 0.35] },
+      { id: 6, pos: [14.0, 22.5, -24.0], normal: [0.7, 0.05, 0.7] },
+      { id: 7, pos: [29.0, 21.0, -12.0], normal: [0.0, -0.18, 0.98] },
+      { id: 8, pos: [31.0, 12.0, 2.0], normal: [-0.25, -0.15, 0.95] },
+      { id: 9, pos: [28.0, 5.2, 16.0], normal: [-0.75, 0, 0.66] },
+      { id: 10, pos: [12.0, 4.4, 24.0], normal: [-0.88, 0, -0.47] },
+      { id: 11, pos: [12.5, 5.2, 10.0], normal: [0.15, 0, -0.98] },
+      { id: 12, pos: [12.0, 6.0, -6.0], normal: [-0.82, 0.15, -0.55] },
+      { id: 13, pos: [-4.0, 10.5, -14.0], normal: [-0.35, 0.18, 0.92] },
+      { id: 14, pos: [-8.0, 18.8, 2.0], normal: [-0.95, 0.1, 0.28] },
+      { id: 15, pos: [-24.0, 22.2, 13.0], normal: [0.6, -0.25, 0.76] },
+      { id: 16, pos: [-12.0, 10.0, 18.0], normal: [0.85, -0.2, -0.48] },
+      { id: 17, pos: [0.0, 5.0, 2.0], normal: [0.0, 0, -1.0] },
+      { id: 18, pos: [-6.0, 4.0, -12.0], normal: [-0.45, 0, 0.89] },
+      { id: 19, pos: [-11.0, 4.2, 6.0], normal: [-0.35, 0, 0.93] },
+      { id: 20, pos: [-18.0, 3.8, 24.0], normal: [-0.96, 0, 0.28] },
+    ],
+  };
+}
+
+function buildMetroSubway() {
+  const solids = [
+    // Central Island Boarding Platform (x: -30..30, y: 0..1.1, z: -4.8..4.8)
+    box('plat-main', 'platform', [0.0, 0.55, 0.0], [60.0, 1.1, 9.6]),
+    box('plat-strip-n', 'accentYellow', [0.0, 1.13, -4.55], [59.8, 0.06, 0.35]),
+    box('plat-strip-s', 'accentYellow', [0.0, 1.13, 4.55], [59.8, 0.06, 0.35]),
+
+    // Outer North & South Sidewalk Ledges along tunnel walls
+    box('ledge-n', 'concrete', [0.0, 0.65, -17.5], [78.0, 1.3, 4.8]),
+    box('ledge-s', 'concrete', [0.0, 0.65, 17.5], [78.0, 1.3, 4.8]),
+
+    // Two Rows of Tiled Structural Station Columns along the central island (sick slalom!)
+    box('col-n1', 'tileCol', [-24.0, 7.0, -4.0], [1.0, 14.0, 1.0]),
+    box('col-n2', 'tileCol', [-14.0, 7.0, -4.0], [1.0, 14.0, 1.0]),
+    box('col-n3', 'tileCol', [-4.0, 7.0, -4.0], [1.0, 14.0, 1.0]),
+    box('col-n4', 'tileCol', [6.0, 7.0, -4.0], [1.0, 14.0, 1.0]),
+    box('col-n5', 'tileCol', [16.0, 7.0, -4.0], [1.0, 14.0, 1.0]),
+    box('col-n6', 'tileCol', [26.0, 7.0, -4.0], [1.0, 14.0, 1.0]),
+
+    box('col-s1', 'tileCol', [-24.0, 7.0, 4.0], [1.0, 14.0, 1.0]),
+    box('col-s2', 'tileCol', [-14.0, 7.0, 4.0], [1.0, 14.0, 1.0]),
+    box('col-s3', 'tileCol', [-4.0, 7.0, 4.0], [1.0, 14.0, 1.0]),
+    box('col-s4', 'tileCol', [6.0, 7.0, 4.0], [1.0, 14.0, 1.0]),
+    box('col-s5', 'tileCol', [16.0, 7.0, 4.0], [1.0, 14.0, 1.0]),
+    box('col-s6', 'tileCol', [26.0, 7.0, 4.0], [1.0, 14.0, 1.0]),
+
+    // Cantilevered Upper West & East Mezzanine Concourses (y = 6.4, open clearance below & above)
+    box('mezz-w-deck', 'concrete', [-29.0, 6.4, 0.0], [18.0, 0.65, 36.0]),
+    box('mezz-w-rail', 'accentCyan', [-20.0, 7.3, 0.0], [0.16, 0.16, 35.4]),
+    box('mezz-e-deck', 'concrete', [29.0, 6.4, 0.0], [18.0, 0.65, 36.0]),
+    box('mezz-e-rail', 'accentAmber', [20.0, 7.3, 0.0], [0.16, 0.16, 35.4]),
+
+    // Overhead Transfer Skywalk linking West & East mezzanines along z = 0 (y = 6.6)
+    box('skywalk-deck', 'steel', [0.0, 6.6, 0.0], [40.0, 0.55, 3.6]),
+    box('skywalk-rail-n', 'accentCyan', [0.0, 7.45, -1.75], [39.6, 0.14, 0.14]),
+    box('skywalk-rail-s', 'accentCyan', [0.0, 7.45, 1.75], [39.6, 0.14, 0.14]),
+
+    // Ticket Turnstile Booths on West Mezzanine
+    box('turnstile-1', 'steel', [-28.0, 7.4, -7.5], [1.4, 1.4, 5.2]),
+    box('turnstile-2', 'steel', [-28.0, 7.4, 7.5], [1.4, 1.4, 5.2]),
+    box('booth-w', 'tileCol', [-34.5, 8.2, 0.0], [3.6, 3.0, 5.0]),
+    box('booth-w-glow', 'accentCyan', [-32.6, 8.6, 0.0], [0.15, 1.0, 3.6]),
+
+    // Platform benches & route kiosks
+    box('bench-1', 'steel', [-9.0, 1.55, 0.0], [4.2, 0.9, 1.2]),
+    box('bench-2', 'steel', [11.0, 1.55, 0.0], [4.2, 0.9, 1.2]),
+
+    // Stalled Subway Car parked on the South Track (z = 10.0, x: -12..8, y: 0.4..3.8)
+    box('stalled-body', 'trainBody', [-2.0, 2.0, 10.0], [20.0, 3.2, 2.8]),
+    box('stalled-stripe', 'accentAmber', [-2.0, 2.2, 8.56], [19.6, 0.34, 0.1]),
+    box('stalled-stripe-s', 'accentAmber', [-2.0, 2.2, 11.44], [19.6, 0.34, 0.1]),
+    box('stalled-ac-1', 'steel', [-7.5, 3.85, 10.0], [3.2, 0.55, 1.8]),
+    box('stalled-ac-2', 'steel', [3.5, 3.85, 10.0], [3.2, 0.55, 1.8]),
+
+    // Overhead Concrete Ceiling Ribs & Utility Ducts (y = 13.0)
+    box('rib-1', 'concrete', [-28.0, 13.1, 0.0], [0.9, 1.2, 39.6]),
+    box('rib-2', 'concrete', [-14.0, 13.1, 0.0], [0.9, 1.2, 39.6]),
+    box('rib-3', 'concrete', [0.0, 13.1, 0.0], [0.9, 1.2, 39.6]),
+    box('rib-4', 'concrete', [14.0, 13.1, 0.0], [0.9, 1.2, 39.6]),
+    box('rib-5', 'concrete', [28.0, 13.1, 0.0], [0.9, 1.2, 39.6]),
+    box('duct-n', 'steel', [0.0, 12.6, -11.5], [78.0, 0.7, 1.2]),
+    box('duct-s', 'steel', [0.0, 12.6, 11.5], [78.0, 0.7, 1.2]),
+  ];
+
+  const glowLights = [
+    { pos: [-22, 12.2, 0], color: 0xdff6ff, scale: 4.2 },
+    { pos: [-8, 12.2, 0], color: 0xdff6ff, scale: 4.2 },
+    { pos: [8, 12.2, 0], color: 0xdff6ff, scale: 4.2 },
+    { pos: [22, 12.2, 0], color: 0xdff6ff, scale: 4.2 },
+    { pos: [-16, 11.6, -10], color: 0x2ee6c5, scale: 3.6 },
+    { pos: [16, 11.6, -10], color: 0x2ee6c5, scale: 3.6 },
+    { pos: [-16, 11.6, 10], color: 0xffaa3b, scale: 3.6 },
+    { pos: [16, 11.6, 10], color: 0xffaa3b, scale: 3.6 },
+  ];
+
+  const lightShafts = [
+    { pos: [-22, 7.2, -10], rotZ: 0.08, radiusTop: 1.0, radiusBot: 3.2, height: 13.5, color: 0x8ae8ff },
+    { pos: [22, 7.2, 10], rotZ: -0.08, radiusTop: 1.0, radiusBot: 3.2, height: 13.5, color: 0xffd294 },
+  ];
+
+  const movers = [
+    {
+      type: 'monorail',
+      y: 2.0,
+      z: -10.0,
+      minX: -32,
+      maxX: 32,
+      speed: 14.5,
+      length: 16.0,
+      color: 0x2ee6c5,
+      collide: true,
+    },
+    { type: 'fan', pos: [-39.4, 9.8, -10.0], radius: 2.0, axis: 'x', speed: 2.8, color: 0x2ee6c5 },
+    { type: 'fan', pos: [39.4, 9.8, 10.0], radius: 2.0, axis: 'x', speed: -2.6, color: 0xffaa3b },
+    { type: 'sign', pos: [-19.4, 5.2, -10.0], size: [3.2, 1.1], label: 'EXPRESS', primary: '#2ee6c5', secondary: '#ffffff', rotY: Math.PI * 0.5, swayAmp: 0.05, swayFreq: 1.1 },
+    { type: 'sign', pos: [19.4, 5.2, 10.0], size: [3.2, 1.1], label: 'METRO 4', primary: '#ffaa3b', secondary: '#2ee6c5', rotY: -Math.PI * 0.5, swayAmp: 0.05, swayFreq: 1.2 },
+    { type: 'sign', pos: [0.0, 5.3, -4.6], size: [3.4, 1.05], label: 'CENTRAL', primary: '#2ee6c5', secondary: '#ffaa3b', rotY: 0, swayAmp: 0.04, swayFreq: 1.0 },
+  ];
+
+  return {
+    id: 'metro-subway',
+    name: 'Subway Station',
+    shortName: 'SUBWAY',
+    subtitle: 'Dense underground transit hub with tiled column slalom, transfer skywalk, and express commuter train.',
+    ambience: 'subway',
+    bounds: { minX: -40, maxX: 40, minY: 0, maxY: 14, minZ: -20, maxZ: 20 },
+    openCeiling: false,
+    wind: { base: [0.55, 0, 0], gustAmp: 0.4, gustFreq: 0.3, turbulence: 0.28 },
+    altWeather: null,
+    medals: { gold: 40000, silver: 52000, bronze: 68000 },
+    atmosphere: {
+      bg: 0x0b0f16,
+      fogColor: 0x0e131c,
+      fogNear: 18,
+      fogFar: 78,
+      hemiSky: 0xc2daf2,
+      hemiGround: 0x262932,
+      hemiIntensity: 1.04,
+      dirColor: 0xe6f2ff,
+      dirIntensity: 0.94,
+      dirPos: [14, 13, 6],
+      dustColor: 0xaad8e6,
+      dustCount: 220,
+    },
+    floorStyle: 'subway',
+    wallStyle: 'subway',
+    palette: {
+      platform: { color: 0x2a313d, roughness: 0.76, metalness: 0.12 },
+      concrete: { color: 0x222731, roughness: 0.86, metalness: 0.08 },
+      tileCol: { color: 0x394554, roughness: 0.42, metalness: 0.16 },
+      steel: { color: 0x1e2530, roughness: 0.5, metalness: 0.55 },
+      trainBody: { color: 0x2f3b4d, roughness: 0.35, metalness: 0.6 },
+      accentCyan: { color: 0x2ee6c5, emissive: 0x19a890, emissiveIntensity: 0.95, roughness: 0.3 },
+      accentAmber: { color: 0xffaa3b, emissive: 0xc97416, emissiveIntensity: 0.95, roughness: 0.3 },
+      accentYellow: { color: 0xf5c542, emissive: 0x705410, emissiveIntensity: 0.45, roughness: 0.55 },
+    },
+    solids,
+    glowLights,
+    lightShafts,
+    movers,
+    gateSpec: { innerWidth: 2.6, innerHeight: 2.2, frameThickness: 0.12, frameDepth: 0.16 },
+    gateColors: [0x2ee6c5, 0xffaa3b, 0x4ca8ff, 0xff5e7e],
+    launchPad: { x: -24.0, y: 1.12, z: 0.0, yaw: -Math.PI * 0.5 },
+    freeSpawn: { x: 26.0, y: 6.75, z: 0.0, yaw: Math.PI * 0.5 },
+    orbitDefaultPos: { x: 0, y: 16.0, z: 26.0 },
+    orbitDefaultTarget: { x: 0, y: 4.5, z: 0 },
+    // 18-gate technical subway circuit threading columns, skywalk, stalled train, & express tunnel
+    gates: [
+      { id: 1, pos: [-16.0, 3.2, 0.0], normal: [1, 0, 0] },
+      { id: 2, pos: [-4.0, 3.2, 0.0], normal: [1, 0, 0] },
+      { id: 3, pos: [6.0, 3.4, 0.0], normal: [0.95, 0, 0.3] },
+      { id: 4, pos: [14.0, 3.6, 7.5], normal: [0.55, 0.12, 0.82] },
+      { id: 5, pos: [14.0, 5.2, 13.5], normal: [-0.95, 0.1, 0.28] },
+      { id: 6, pos: [4.0, 6.2, 10.0], normal: [-1.0, 0, 0] },
+      { id: 7, pos: [-8.0, 6.2, 10.0], normal: [-0.92, 0.18, -0.35] },
+      { id: 8, pos: [-17.5, 9.6, 8.5], normal: [-0.7, 0.1, -0.7] },
+      { id: 9, pos: [-26.0, 9.6, 0.0], normal: [0.25, 0, -0.96] },
+      { id: 10, pos: [-24.0, 9.6, -12.0], normal: [0.96, 0, -0.25] },
+      { id: 11, pos: [-10.0, 9.8, -10.0], normal: [1.0, 0, 0] },
+      { id: 12, pos: [6.0, 9.8, -10.0], normal: [1.0, 0, 0] },
+      { id: 13, pos: [24.0, 9.6, -10.0], normal: [0.25, 0, 0.96] },
+      { id: 14, pos: [26.0, 9.6, 0.0], normal: [-0.95, 0, 0.3] },
+      { id: 15, pos: [12.0, 9.8, 0.0], normal: [-1.0, 0, 0] },
+      { id: 16, pos: [-4.0, 9.8, 0.0], normal: [-0.92, -0.18, -0.35] },
+      { id: 17, pos: [-12.0, 5.2, -10.0], normal: [-0.85, -0.12, 0.5] },
+      { id: 18, pos: [-22.0, 3.6, -7.5], normal: [-0.25, 0, 0.96] },
+    ],
+  };
+}
+
 export const MAPS = {
   'neon-bando': buildNeonBando(),
   'gym-whoop': buildGymWhoop(),
@@ -962,6 +1372,8 @@ export const MAPS = {
   'abandoned-factory': buildAbandonedFactory(),
   'flooded-quarry': buildFloodedQuarry(),
   'neon-downtown': buildNeonDowntown(),
+  'red-rock-canyon': buildRedRockCanyon(),
+  'metro-subway': buildMetroSubway(),
 };
 
 export const MAP_ORDER = [
@@ -971,6 +1383,8 @@ export const MAP_ORDER = [
   'abandoned-factory',
   'flooded-quarry',
   'neon-downtown',
+  'red-rock-canyon',
+  'metro-subway',
 ];
 
 export function getMapDef(id) {

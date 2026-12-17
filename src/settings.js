@@ -19,6 +19,8 @@ export class SettingsManager {
       'abandoned-factory',
       'flooded-quarry',
       'neon-downtown',
+      'red-rock-canyon',
+      'metro-subway',
     ]
   ) {
     this.validMapIds = new Set(validMapIds);
@@ -43,6 +45,9 @@ export class SettingsManager {
       }
       if (parsed.spawnMode === 'race' || parsed.spawnMode === 'free') {
         out.spawnMode = parsed.spawnMode;
+      }
+      if (parsed.weatherMode === 'standard' || parsed.weatherMode === 'alternate') {
+        out.weatherMode = parsed.weatherMode;
       }
       if (typeof parsed.ghostEnabled === 'boolean') {
         out.ghostEnabled = parsed.ghostEnabled;

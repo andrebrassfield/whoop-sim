@@ -68,6 +68,21 @@ export class SettingsUI {
           desc: () => 'Race starts facing Gate 1. Free Flight uses the map freestyle pad.',
         },
         {
+          key: 'weatherMode',
+          label: 'Outdoor Weather',
+          type: 'choice',
+          options: [
+            { value: 'standard', label: 'Standard' },
+            { value: 'alternate', label: 'Snow / Storm' },
+          ],
+          desc: () => {
+            const map = MAPS[this.settings.get('mapId')];
+            return map?.altWeather
+              ? `Alternate weather on ${map.name}: ${map.altWeather.label} (with boosted gusts).`
+              : `${map?.name || 'This map'} is indoors; Snow / Storm applies to all 5 outdoor maps.`;
+          },
+        },
+        {
           key: 'pitchRollMax',
           label: 'Pitch/Roll Max',
           type: 'number',
@@ -538,6 +553,13 @@ export class SettingsUI {
       { label: mapDef.wind ? 'WIND' : 'CALM', accent: false },
       { label: `GOLD ${formatLapTime(targets.gold)}`, accent: false },
     ];
+    if (mapDef.altWeather) {
+      const altOn = this.settings.get('weatherMode') === 'alternate';
+      tagList.push({
+        label: altOn ? mapDef.altWeather.label.toUpperCase() : `ALT: ${mapDef.altWeather.kind.toUpperCase()}`,
+        accent: altOn,
+      });
+    }
     const bestMedal = this.race?.getBestMedal(mapId, droneId);
     if (bestMedal) {
       tagList.push({ label: `BEST ${bestMedal.toUpperCase()}`, accent: true });

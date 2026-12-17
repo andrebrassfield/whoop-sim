@@ -1,9 +1,9 @@
-// Dynamic WorldManager for Whoop Sim v3:
-// Builds and cleanly disposes all 6 procedural maps, merges static solids by material,
-// renders all 18-20 gates via InstancedMesh + single 5x5 plaque atlas + merged legs,
-// animates weather (rain streaks, quarry mist, wind streaks, dust, water shimmer),
-// animates moving environment pieces (monorail, cranes, fans, traffic, signs, radar),
-// drives pooled gate-pass expanding neon pulse rings, and manages player + PB + Friend ghosts.
+// Dynamic WorldManager for Whoop Sim v4:
+// Builds and cleanly disposes all 8 procedural maps, supports alternate outdoor
+// weather (snow / storm + lightning), merges static solids by material,
+// renders all gates via InstancedMesh + single 5x5 plaque atlas + merged legs
+// inside a hot-swappable courseGroup for the Track Editor, animates weather &
+// movers, drives gate proximity glow, pooled pass rings, and pooled crash debris.
 
 import * as THREE from 'three';
 import { getDroneClass } from './config.js';
@@ -21,7 +21,11 @@ import {
   createQuarryWaterTexture,
   createRadialGlowTexture,
   createRainField,
+  createSandstoneFloorTexture,
+  createSnowField,
   createStarfield,
+  createSubwayFloorTexture,
+  createSubwayWallTexture,
   createWetAsphaltTexture,
   createWindStreakField,
   makeBoxGeo,
@@ -203,19 +207,53 @@ export class WorldManager {
     ]);
 
     this.colliders = [];
+    this.staticColliders = [];
+    this.gateColliders = [];
     this.dynamicColliders = [];
     this.gates = [];
+    this.courseGroup = null;
     this.gateInstanced = null;
     this.activeHighlight = null;
+    this.activeGateIdx = 0;
     this.pulseRings = [];
     this.movers = [];
     this.simTime = 0;
 
     this.dustPoints = null;
     this.rainLines = null;
+    this.snowPoints = null;
     this.mistPoints = null;
     this.windLines = null;
     this.waterTex = null;
+    this.dirLight = null;
+    this.baseDirIntensity = 1.0;
+    this.baseBgColor = new THREE.Color(0x090c14);
+    this.lightningActive = false;
+    this.lightningTimer = 4.5;
+    this.lightningFlash = 0;
+    this.currentWeatherMode = 'standard';
+
+    // Pre-allocated pooled 3D crash debris (1 InstancedMesh draw call, zero per-frame allocs)
+    this.debrisInst = null;
+    this.debrisActiveCount = 0;
+    this.debrisSlots = Array.from({ length: 36 }, () => ({
+      active: false,
+      px: 0,
+      py: 0,
+      pz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      avx: 0,
+      avy: 0,
+      avz: 0,
+      age: 0,
+      life: 0.9,
+      scale: 0.08,
+    }));
 
     this.drone = null;
     this.ghost = null;
@@ -224,10 +262,13 @@ export class WorldManager {
     this.currentDroneId = null;
 
     this._tmpColor = new THREE.Color();
+    this._tmpColor2 = new THREE.Color();
     this._tmpMat4 = new THREE.Matrix4();
     this._tmpVec3 = new THREE.Vector3();
     this._tmpQuat = new THREE.Quaternion();
+    this._tmpEuler = new THREE.Euler();
     this._tmpScale = new THREE.Vector3(1, 1, 1);
+    this._zeroScale = new THREE.Vector3(0, 0, 0);
 
     this.setDroneClass('whoop');
   }
@@ -285,7 +326,7 @@ export class WorldManager {
     this.friendGhostRoot.add(this.friendGhost.group);
   }
 
-  loadMap(mapDef) {
+  loadMap(mapDef, { weatherMode = 'standard', courseGates = null, courseSpawn = null } = {}) {
     if (this.mapGroup) {
       this.scene.remove(this.mapGroup);
       disposeObjectTree(this.mapGroup, this.sharedResources);
@@ -293,25 +334,41 @@ export class WorldManager {
     }
 
     this.currentMapDef = mapDef;
+    this.currentWeatherMode = weatherMode === 'alternate' && mapDef.altWeather ? 'alternate' : 'standard';
     this.colliders = [];
+    this.staticColliders = [];
+    this.gateColliders = [];
     this.dynamicColliders = [];
     this.gates = [];
+    this.courseGroup = null;
     this.gateInstanced = null;
     this.activeHighlight = null;
+    this.activeGateIdx = 0;
     this.pulseRings = [];
     this.movers = [];
     this.dustPoints = null;
     this.rainLines = null;
+    this.snowPoints = null;
     this.mistPoints = null;
     this.windLines = null;
     this.waterTex = null;
+    this.dirLight = null;
+    this.debrisInst = null;
+    this.debrisActiveCount = 0;
+    for (let i = 0; i < this.debrisSlots.length; i += 1) {
+      this.debrisSlots[i].active = false;
+    }
     this.simTime = 0;
 
     const root = new THREE.Group();
     this.mapGroup = root;
     this.scene.add(root);
 
-    const atm = mapDef.atmosphere;
+    const atm =
+      this.currentWeatherMode === 'alternate' && mapDef.altWeather
+        ? { ...mapDef.atmosphere, ...mapDef.altWeather }
+        : mapDef.atmosphere;
+    this.baseBgColor.setHex(atm.bg);
     this.scene.background = new THREE.Color(atm.bg);
     this.scene.fog = new THREE.Fog(atm.fogColor, atm.fogNear, atm.fogFar);
 
@@ -340,6 +397,11 @@ export class WorldManager {
     dirLight.shadow.camera.bottom = -shadowHalf;
     dirLight.shadow.bias = -0.0007;
     root.add(dirLight);
+    this.dirLight = dirLight;
+    this.baseDirIntensity = atm.dirIntensity;
+    this.lightningActive = Boolean(atm.lightning);
+    this.lightningTimer = 3.8;
+    this.lightningFlash = 0;
 
     // 1. Floor & shell walls
     this._buildFloor(root, mapDef, width, depth, cx, cz);
@@ -369,7 +431,7 @@ export class WorldManager {
       groupedGeos.get(solid.group).push(geo);
 
       const [sx, sy, sz] = solid.size;
-      this.colliders.push({
+      this.staticColliders.push({
         id: solid.id,
         minX: scx - sx * 0.5,
         maxX: scx + sx * 0.5,
@@ -443,6 +505,16 @@ export class WorldManager {
       this.rainLines = createRainField(b, atm.rain.count, atm.rain.color);
       root.add(this.rainLines);
     }
+    if (atm.snow) {
+      this.snowPoints = createSnowField(
+        b,
+        atm.snow.count,
+        atm.snow.color,
+        atm.snow.size || 0.26,
+        this.sharedGlowTex
+      );
+      root.add(this.snowPoints);
+    }
     if (atm.mist) {
       this.mistPoints = createMistField(
         b,
@@ -458,23 +530,124 @@ export class WorldManager {
       root.add(this.windLines);
     }
 
-    // 8. Moving environment pieces (fans, cranes, monorail, traffic, signs, radar, jumbotron)
+    // 8. Moving environment pieces (fans, cranes, monorail, traffic, signs, radar, jumbotron, birds)
     if (mapDef.movers && mapDef.movers.length > 0) {
       this._buildMovers(root, mapDef.movers);
     }
 
-    // 9. Launch pad + free-flight pad markers
-    this._buildPadMarker(root, mapDef.launchPad, 0x2ee6c5);
+    // 9. Free-flight pad marker (static per map)
     this._buildPadMarker(root, mapDef.freeSpawn, 0xf59e42);
 
-    // 10. Instanced race gates + merged atlas plaques + active/preview glow + pooled pass rings
-    this._buildInstancedGates(root, mapDef);
+    // 10. Pooled 3D crash debris InstancedMesh (1 draw call)
+    this._buildDebrisPool(root);
+
+    // 11. Hot-swappable Course group (launch pad + instanced race gates + plaques + legs + pulse rings)
+    this.setCourseGates(courseGates || mapDef.gates, courseSpawn || mapDef.launchPad);
 
     return {
       colliders: this.colliders,
       dynamicColliders: this.dynamicColliders,
       gates: this.gates,
     };
+  }
+
+  _buildDebrisPool(root) {
+    const geo = new THREE.BoxGeometry(0.14, 0.045, 0.09);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const inst = new THREE.InstancedMesh(geo, mat, this.debrisSlots.length);
+    inst.frustumCulled = false;
+    this._tmpMat4.compose(this._tmpVec3.set(0, -100, 0), this._tmpQuat.identity(), this._zeroScale);
+    for (let i = 0; i < this.debrisSlots.length; i += 1) {
+      inst.setMatrixAt(i, this._tmpMat4);
+      this._tmpColor.setHex(0xffffff);
+      inst.setColorAt(i, this._tmpColor);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    root.add(inst);
+    this.debrisInst = inst;
+  }
+
+  triggerCrashDebris(pos, vel, impactStrength = 0.8, accentHex = 0x2ee6c5) {
+    if (!this.debrisInst || !pos) return;
+    const count = Math.min(this.debrisSlots.length, Math.max(10, Math.round(14 + impactStrength * 22)));
+    const speedBase = 2.6 + impactStrength * 6.2;
+    let spawned = 0;
+
+    for (let i = 0; i < this.debrisSlots.length && spawned < count; i += 1) {
+      const slot = this.debrisSlots[i];
+      const ang = ((i * 2.399963) + this.simTime * 11.3) % (Math.PI * 2);
+      const spread = 0.35 + ((i * 37) % 100) / 110;
+      const up = 0.45 + ((i * 53) % 100) / 95;
+      slot.active = true;
+      slot.px = pos.x + Math.cos(ang) * 0.08;
+      slot.py = Math.max(0.08, pos.y + 0.04);
+      slot.pz = pos.z + Math.sin(ang) * 0.08;
+      slot.vx = (vel ? vel.x * 0.25 : 0) + Math.cos(ang) * speedBase * spread;
+      slot.vy = Math.abs(vel ? vel.y * 0.18 : 0) + speedBase * up * 0.85;
+      slot.vz = (vel ? vel.z * 0.25 : 0) + Math.sin(ang) * speedBase * spread;
+      slot.rx = ang;
+      slot.ry = ang * 0.7;
+      slot.rz = ang * 1.3;
+      slot.avx = (i % 2 === 0 ? 1 : -1) * (8 + (i % 7) * 2.4);
+      slot.avy = (i % 3 === 0 ? 1 : -1) * (7 + (i % 5) * 2.8);
+      slot.avz = (i % 2 === 0 ? -1 : 1) * (9 + (i % 6) * 2.1);
+      slot.age = 0;
+      slot.life = 0.65 + ((i * 19) % 10) * 0.065;
+      slot.scale = i % 3 === 0 ? 1.25 : 0.75 + (i % 4) * 0.14;
+
+      if (i % 4 === 0) {
+        this._tmpColor.setHex(0xffc966); // hot ESC spark
+      } else if (i % 4 === 1) {
+        this._tmpColor.setHex(accentHex); // canopy / prop accent shard
+      } else if (i % 4 === 2) {
+        this._tmpColor.setHex(0x283244); // carbon fiber chip
+      } else {
+        this._tmpColor.setHex(0xff6b4a); // ember spark
+      }
+      this.debrisInst.setColorAt(i, this._tmpColor);
+      spawned += 1;
+    }
+    this.debrisActiveCount = Math.max(this.debrisActiveCount, spawned);
+    if (this.debrisInst.instanceColor) this.debrisInst.instanceColor.needsUpdate = true;
+  }
+
+  setCourseGates(gateDefs, launchPad = null) {
+    if (!this.mapGroup || !this.currentMapDef) return { gates: [], colliders: this.colliders };
+    if (this.courseGroup) {
+      this.mapGroup.remove(this.courseGroup);
+      disposeObjectTree(this.courseGroup, this.sharedResources);
+      this.courseGroup = null;
+    }
+
+    this.gates = [];
+    this.gateColliders = [];
+    this.gateInstanced = null;
+    this.pulseRings = [];
+
+    const cGroup = new THREE.Group();
+    this.courseGroup = cGroup;
+    this.mapGroup.add(cGroup);
+
+    const pad = launchPad || this.currentMapDef.launchPad;
+    this._buildPadMarker(cGroup, pad, 0x2ee6c5);
+
+    const effectiveMap = {
+      ...this.currentMapDef,
+      gates: Array.isArray(gateDefs) && gateDefs.length > 0 ? gateDefs : this.currentMapDef.gates,
+    };
+    this._buildInstancedGates(cGroup, effectiveMap);
+
+    // Combine static + gate colliders in place so any reference to this.colliders stays valid
+    this.colliders.length = 0;
+    for (let i = 0; i < this.staticColliders.length; i += 1) {
+      this.colliders.push(this.staticColliders[i]);
+    }
+    for (let i = 0; i < this.gateColliders.length; i += 1) {
+      this.colliders.push(this.gateColliders[i]);
+    }
+
+    return { gates: this.gates, colliders: this.colliders };
   }
 
   _buildFloor(root, mapDef, width, depth, cx, cz) {
@@ -513,6 +686,14 @@ export class WorldManager {
       floorTex = createWetAsphaltTexture(14, 12);
       roughness = 0.28;
       metalness = 0.22;
+    } else if (mapDef.floorStyle === 'sandstone') {
+      floorTex = createSandstoneFloorTexture(14, 12);
+      roughness = 0.92;
+      metalness = 0.04;
+    } else if (mapDef.floorStyle === 'subway') {
+      floorTex = createSubwayFloorTexture(16, 8);
+      roughness = 0.54;
+      metalness = 0.16;
     } else {
       floorTex = createConcreteTexture({
         bg: '#171d2c',
@@ -578,6 +759,9 @@ export class WorldManager {
         repeatX: 16,
         repeatY: 4,
       });
+    } else if (mapDef.wallStyle === 'subway') {
+      wallTexLong = createSubwayWallTexture(22, 4);
+      wallTexShort = createSubwayWallTexture(12, 4);
     } else {
       wallTexLong = createCorrugatedTexture({
         base: '#121622',
@@ -961,6 +1145,24 @@ export class WorldManager {
         g.add(body, glow);
         root.add(g);
         this.movers.push({ type: 'patrolDrone', obj: g, def });
+      } else if (def.type === 'soaringBird') {
+        const g = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({
+          color: def.color || 0x2a1a12,
+          roughness: 0.75,
+          metalness: 0.05,
+        });
+        const parts = [
+          makeBoxGeo(0.28, 0.14, 0.9, 0, 0, 0),
+          makeBoxGeo(1.75, 0.05, 0.42, -0.82, 0.06, -0.04, 0, 0.18, 0.14),
+          makeBoxGeo(1.75, 0.05, 0.42, 0.82, 0.06, -0.04, 0, -0.18, -0.14),
+          makeBoxGeo(0.5, 0.05, 0.35, 0, 0.02, 0.52),
+        ];
+        const merged = mergeBufferGeometries(parts);
+        parts.forEach((p) => p.dispose());
+        g.add(new THREE.Mesh(merged, mat));
+        root.add(g);
+        this.movers.push({ type: 'soaringBird', obj: g, def });
       }
     }
   }
@@ -1128,7 +1330,7 @@ export class WorldManager {
       const postMaxY = center.y + halfH + thick;
       for (const side of [-1, 1]) {
         const postCenter = center.clone().addScaledVector(right, side * (halfW + thick * 0.5));
-        this.colliders.push({
+        this.gateColliders.push({
           id: `gate-${def.id}-post-${side < 0 ? 'l' : 'r'}`,
           minX: postCenter.x - postHalf,
           maxX: postCenter.x + postHalf,
@@ -1197,7 +1399,7 @@ export class WorldManager {
       sR.scale.set(scale, scale, 1);
       grp.add(sL, sR);
       root.add(grp);
-      return { group: grp, mat };
+      return { group: grp, mat, sprites: [sL, sR], baseScale: scale };
     };
 
     const activeGlow = makeGlowPair(0x2ee6c5, 1.35);
@@ -1248,13 +1450,14 @@ export class WorldManager {
 
   updateGateHighlights(activeIdx, pulsePhase = 0) {
     if (!this.gateInstanced || !this.gates.length) return;
+    this.activeGateIdx = Math.max(0, Math.min(this.gates.length - 1, activeIdx));
     const { frameInst, stripInst, chevronInst, activeGlow, previewGlow } = this.gateInstanced;
     const count = this.gates.length;
-    const previewIdx = (activeIdx + 1) % count;
+    const previewIdx = (this.activeGateIdx + 1) % count;
 
     for (let i = 0; i < count; i += 1) {
       const g = this.gates[i];
-      if (i === activeIdx) {
+      if (i === this.activeGateIdx) {
         this._tmpColor.setHex(0x2ee6c5);
         frameInst.setColorAt(i, this._tmpColor);
         this._tmpColor.setHex(0x70ffea);
@@ -1278,12 +1481,15 @@ export class WorldManager {
     if (stripInst.instanceColor) stripInst.instanceColor.needsUpdate = true;
     if (chevronInst.instanceColor) chevronInst.instanceColor.needsUpdate = true;
 
-    const activeGate = this.gates[activeIdx];
+    const activeGate = this.gates[this.activeGateIdx];
     if (activeGate) {
       activeGlow.group.position.copy(activeGate.center);
       activeGlow.group.quaternion.copy(activeGate.quat);
       const pulse = 0.5 + 0.5 * Math.sin(pulsePhase);
       activeGlow.mat.opacity = 0.62 + pulse * 0.35;
+      for (let s = 0; s < activeGlow.sprites.length; s += 1) {
+        activeGlow.sprites[s].scale.set(activeGlow.baseScale, activeGlow.baseScale, 1);
+      }
     }
     const prevGate = this.gates[previewIdx];
     if (prevGate) {
@@ -1297,6 +1503,38 @@ export class WorldManager {
     if (!this.gateInstanced) return;
     const pulse = 0.5 + 0.5 * Math.sin(pulsePhase);
     this.gateInstanced.activeGlow.mat.opacity = 0.6 + pulse * 0.36;
+  }
+
+  // Smooth gate proximity glow as drone dives toward the active gate (zero allocations)
+  updateActiveGateProximity(dronePos, pulsePhase = 0) {
+    if (!this.gateInstanced || !dronePos || !this.gates.length) return;
+    const activeGate = this.gates[this.activeGateIdx];
+    if (!activeGate) return;
+    const dx = dronePos.x - activeGate.center.x;
+    const dy = dronePos.y - activeGate.center.y;
+    const dz = dronePos.z - activeGate.center.z;
+    const dist = Math.hypot(dx, dy, dz);
+    const prox = Math.max(0, Math.min(1, 1 - (dist - 1.4) / 14.0));
+    const pulse = 0.5 + 0.5 * Math.sin(pulsePhase * (1 + prox * 0.9));
+
+    const ag = this.gateInstanced.activeGlow;
+    const glowScale = ag.baseScale * (1.0 + prox * 0.95 + pulse * 0.08);
+    for (let s = 0; s < ag.sprites.length; s += 1) {
+      ag.sprites[s].scale.set(glowScale, glowScale, 1);
+    }
+    ag.mat.opacity = Math.min(1.0, 0.56 + pulse * 0.25 + prox * 0.32);
+
+    this._tmpColor.setHex(0x70ffea);
+    this._tmpColor2.setHex(0xffffff);
+    this._tmpColor.lerp(this._tmpColor2, prox * 0.72);
+    this.gateInstanced.stripInst.setColorAt(this.activeGateIdx, this._tmpColor);
+    this.gateInstanced.chevronInst.setColorAt(this.activeGateIdx, this._tmpColor);
+    if (this.gateInstanced.stripInst.instanceColor) {
+      this.gateInstanced.stripInst.instanceColor.needsUpdate = true;
+    }
+    if (this.gateInstanced.chevronInst.instanceColor) {
+      this.gateInstanced.chevronInst.instanceColor.needsUpdate = true;
+    }
   }
 
   triggerGatePulse(gate, colorHex = 0x2ee6c5) {
@@ -1350,6 +1588,58 @@ export class WorldManager {
       posAttr.needsUpdate = true;
     }
 
+    // 3b. Falling snow particles in-place update
+    if (this.snowPoints) {
+      const posAttr = this.snowPoints.geometry.getAttribute('position');
+      const arr = posAttr.array;
+      const { speeds, phases, bounds } = this.snowPoints.userData;
+      const topY = bounds.maxY;
+      const botY = bounds.minY;
+      const spanX = bounds.maxX - bounds.minX;
+      const spanZ = bounds.maxZ - bounds.minZ;
+      for (let i = 0; i < speeds.length; i += 1) {
+        const o = i * 3;
+        let x = arr[o] + Math.sin(this.simTime * 1.4 + phases[i]) * 0.85 * dt;
+        let y = arr[o + 1] - speeds[i] * dt;
+        let z = arr[o + 2] + Math.cos(this.simTime * 1.1 + phases[i]) * 0.65 * dt;
+        if (y < botY) y = topY;
+        if (x > bounds.maxX) x -= spanX;
+        else if (x < bounds.minX) x += spanX;
+        if (z > bounds.maxZ) z -= spanZ;
+        else if (z < bounds.minZ) z += spanZ;
+        arr[o] = x;
+        arr[o + 1] = y;
+        arr[o + 2] = z;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // 3c. Storm lightning flash envelope (outdoor storm alternate weather)
+    let lightningTriggered = false;
+    if (this.lightningActive && this.dirLight) {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningFlash = 1.0;
+        this.lightningTimer = 5.2 + ((Math.sin(this.simTime * 7.13) + 1) * 2.6);
+        lightningTriggered = true;
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
+        const pulse =
+          this.lightningFlash > 0.65 || (this.lightningFlash > 0.25 && this.lightningFlash < 0.45)
+            ? this.lightningFlash
+            : this.lightningFlash * 0.2;
+        this.dirLight.intensity = this.baseDirIntensity + pulse * 2.4;
+        if (this.scene.background) {
+          this._tmpColor.copy(this.baseBgColor);
+          this._tmpColor2.setHex(0xd6e8ff);
+          this.scene.background.copy(this._tmpColor.lerp(this._tmpColor2, pulse * 0.35));
+        }
+      } else {
+        this.dirLight.intensity = this.baseDirIntensity;
+      }
+    }
+
     // 4. Drifting low-lying quarry / factory mist
     if (this.mistPoints) {
       const posAttr = this.mistPoints.geometry.getAttribute('position');
@@ -1401,6 +1691,51 @@ export class WorldManager {
       const ease = 1 - Math.pow(1 - u, 3);
       r.mesh.scale.setScalar(0.95 + ease * 1.45);
       r.mat.opacity = (1 - u) * 0.85;
+    }
+
+    // 6b. Pooled 3D crash debris InstancedMesh update (zero allocations)
+    if (this.debrisInst && this.debrisActiveCount > 0) {
+      let alive = 0;
+      for (let i = 0; i < this.debrisSlots.length; i += 1) {
+        const s = this.debrisSlots[i];
+        if (!s.active) continue;
+        s.age += dt;
+        if (s.age >= s.life) {
+          s.active = false;
+          this._tmpMat4.compose(
+            this._tmpVec3.set(0, -100, 0),
+            this._tmpQuat.identity(),
+            this._zeroScale
+          );
+          this.debrisInst.setMatrixAt(i, this._tmpMat4);
+          continue;
+        }
+        alive += 1;
+        s.vy -= 14.5 * dt;
+        s.px += s.vx * dt;
+        s.py += s.vy * dt;
+        s.pz += s.vz * dt;
+        if (s.py < 0.04) {
+          s.py = 0.04;
+          s.vy = Math.abs(s.vy) * 0.38;
+          s.vx *= 0.72;
+          s.vz *= 0.72;
+        }
+        s.rx += s.avx * dt;
+        s.ry += s.avy * dt;
+        s.rz += s.avz * dt;
+
+        const shrink = s.scale * Math.max(0.05, 1 - s.age / s.life);
+        this._tmpVec3.set(s.px, s.py, s.pz);
+        this._tmpEuler.set(s.rx, s.ry, s.rz);
+        this._tmpQuat.setFromEuler(this._tmpEuler);
+        this._tmpScale.setScalar(shrink);
+        this._tmpMat4.compose(this._tmpVec3, this._tmpQuat, this._tmpScale);
+        this.debrisInst.setMatrixAt(i, this._tmpMat4);
+      }
+      this._tmpScale.set(1, 1, 1);
+      this.debrisInst.instanceMatrix.needsUpdate = true;
+      this.debrisActiveCount = alive;
     }
 
     // 7. Animated moving environment pieces + dynamic colliders
@@ -1475,7 +1810,16 @@ export class WorldManager {
         const py = m.def.y + Math.sin(a * 2.2) * 0.7;
         m.obj.position.set(px, py, pz);
         m.obj.rotation.y = -a;
+      } else if (m.type === 'soaringBird') {
+        const a = this.simTime * m.def.speed;
+        const px = m.def.center[0] + Math.cos(a) * m.def.rx;
+        const pz = m.def.center[2] + Math.sin(a) * m.def.rz;
+        const py = m.def.y + Math.sin(a * 1.6) * 1.4;
+        m.obj.position.set(px, py, pz);
+        m.obj.rotation.y = -a + (m.def.speed > 0 ? 0 : Math.PI);
+        m.obj.rotation.z = m.def.speed > 0 ? 0.24 : -0.24;
       }
     }
+    return { lightningTriggered };
   }
 }
