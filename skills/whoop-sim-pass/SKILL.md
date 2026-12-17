@@ -50,6 +50,7 @@ Done means all of these ran, with the command and the observed result written in
 
 ## Pitfalls
 
+- Do not launch this repo with `agy --agent flight-dev` for a code pass. That agent file is the written role. The CLI agent mode drops file edit and shell, so the run only reads the brief. Call the default coder and point it at the two skill files.
 - `file://` loads fail the import map. Always use the local server.
 - Hiding `#hud` with `display:none` is correct. Removing the nodes breaks the settings buttons that live inside it when the player turns the panel back on.
 - `KeyH` is editor pitch-down and photo HUD. It is not the flight instrument toggle.

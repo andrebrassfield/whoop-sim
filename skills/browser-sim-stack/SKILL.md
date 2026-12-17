@@ -37,7 +37,7 @@ Whoop Sim and the Touge research share one renderer stack. Use this file before 
 Windows and weak GPUs run the fast tier unless the player opts into Full in settings.
 
 - `scene.fog = null`. Keep the background color.
-- Do not create dust, rain, snow, mist, or wind-streak particle fields. Do not update them.
+- Do not create dust, rain, snow, mist, wind-streak, or starfield objects. Do not update them. Starfield was still created on the first Fast pass. It is one points draw. Cut it with the other weather fields.
 - Physics wind stays off unless the player is on Full and Wind is on.
 - `setPixelRatio` caps at 1. Antialias off. Shadow maps off.
 - No full-screen static-noise canvas.

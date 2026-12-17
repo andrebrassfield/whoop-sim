@@ -542,7 +542,7 @@ export class WorldManager {
     }
 
     // 7. Atmospheric weather layers (1 draw call each; skipped on Fast tier)
-    if (atm.stars) {
+    if (!isFast && atm.stars) {
       root.add(createStarfield(165, 500, this.sharedGlowTex));
     }
     if (!isFast) {
