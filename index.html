@@ -53,6 +53,9 @@
           <button id="hud-school-btn" class="chip chip-btn" type="button" title="Toggle Flight School checklist (G)">
             SCHOOL 0/8
           </button>
+          <button id="hud-freestyle-btn" class="chip chip-btn" type="button" title="Open Freestyle Scoreboard &amp; Trick Bag">
+            FS 0
+          </button>
           <button id="hud-replay-btn" class="chip chip-btn" type="button" title="Flight Replay Viewer (V)">
             REPLAY
           </button>
@@ -102,6 +105,23 @@
           <span id="hud-ghost-status" class="mini-chip" data-state="none">GHOST NONE</span>
           <span id="hud-split-delta" class="split-delta" hidden></span>
         </div>
+        <aside id="freestyle-feed" class="freestyle-feed" aria-label="Freestyle combo feed" hidden>
+          <div class="fs-header">
+            <div class="fs-score-block">
+              <span class="fs-label">FREESTYLE</span>
+              <span id="fs-session-score" class="fs-session-score">0</span>
+            </div>
+            <div class="fs-meta-block">
+              <span id="fs-combo-mult" class="fs-combo-mult">1.0x</span>
+              <span id="fs-best-chain" class="fs-best-chain">CHAIN 0</span>
+            </div>
+          </div>
+          <div id="fs-combo-bar-track" class="fs-combo-bar-track" hidden>
+            <div id="fs-combo-bar-fill" class="fs-combo-bar-fill"></div>
+          </div>
+          <div id="fs-combo-status" class="fs-combo-status" hidden></div>
+          <ul id="fs-trick-list" class="fs-trick-list"></ul>
+        </aside>
       </div>
     </div>
 

@@ -1,7 +1,9 @@
-// Tabbed Controller + Keyboard + Mouse navigable Settings panel for Whoop Sim v3.
+// Tabbed Controller + Keyboard + Mouse navigable Settings panel for Whoop Sim v5.
 // Tabs: Flight, Controller (Bind Sticks Wizard + DJI WebHID + Live Raw Debug),
 //       Race & Ghosts (Friend Ghost Share Codes + Medals + Top-5 Leaderboard),
-//       FX & Audio.
+//       Freestyle (Per-Map Freestyle Leaderboard + 7-Trick Bag + Free Flight Pad),
+//       Progress (Career Medals + Freestyle Mastery + Flight School),
+//       FX & Audio (Audio + FPV FX + Blackbox OSD).
 
 import {
   DRONE_CLASS_ORDER,
@@ -16,6 +18,7 @@ const TABS = [
   { id: 'flight', label: 'Flight' },
   { id: 'controller', label: 'Controller' },
   { id: 'race', label: 'Race & Ghosts' },
+  { id: 'freestyle', label: 'Freestyle' },
   { id: 'progress', label: 'Progress' },
   { id: 'fx', label: 'FX & Audio' },
 ];
@@ -37,8 +40,10 @@ export class SettingsUI {
     audio,
     courseStore,
     school,
+    tricks,
     onClose,
     onResetSchool,
+    onResetFreestyleSession,
     onOpenEditor,
     onSelectCourse,
     onApplyMap,
@@ -52,8 +57,10 @@ export class SettingsUI {
     this.audio = audio;
     this.courseStore = courseStore || null;
     this.school = school || null;
+    this.tricks = tricks || null;
     this.onClose = onClose;
     this.onResetSchool = onResetSchool;
+    this.onResetFreestyleSession = onResetFreestyleSession || null;
     this.onOpenEditor = onOpenEditor || null;
     this.onSelectCourse = onSelectCourse || null;
     this.onApplyMap = onApplyMap || null;
@@ -270,6 +277,26 @@ export class SettingsUI {
         },
       ],
 
+      freestyle: [
+        {
+          key: 'spawnMode',
+          label: 'Spawn Pad',
+          type: 'choice',
+          options: [
+            { value: 'race', label: 'Race Course' },
+            { value: 'free', label: 'Free Flight (Freestyle Pad)' },
+          ],
+          desc: () => 'Free Flight spawns on the elevated freestyle pad for every map. Tricks score on all spawns in Acro.',
+        },
+        {
+          key: '__resetFreestyleSession',
+          label: 'Freestyle Session',
+          type: 'action',
+          actionLabel: 'Start Fresh Session',
+          desc: () => 'Save current session high score to the leaderboard and start a clean freestyle run.',
+        },
+      ],
+
       progress: [],
 
       fx: [
@@ -368,6 +395,11 @@ export class SettingsUI {
     this.activeTab = (idx + TABS.length) % TABS.length;
     this.selectedIndex = 0;
     this._rebuildTabView();
+  }
+
+  setTabById(tabId) {
+    const idx = TABS.findIndex((t) => t.id === tabId);
+    if (idx >= 0) this.setTab(idx);
   }
 
   _rebuildTabView() {
@@ -484,6 +516,8 @@ export class SettingsUI {
       this._renderControllerCustomPanel();
     } else if (tabId === 'race') {
       this._renderRaceCustomPanel();
+    } else if (tabId === 'freestyle') {
+      this._renderFreestyleCustomPanel();
     } else if (tabId === 'progress') {
       this._renderProgressCustomPanel();
     }
@@ -959,6 +993,28 @@ export class SettingsUI {
     }
     this.customEl.appendChild(lbBox);
 
+    if (this.tricks) {
+      const fsLinkBox = document.createElement('div');
+      fsLinkBox.className = 'subpanel';
+      const fsBest = this.tricks.getBestScore(mapId, droneId);
+      const fsRow = document.createElement('div');
+      fsRow.className = 'subpanel-title';
+      fsRow.innerHTML = `<span>Freestyle Scoreboard (${MAPS[mapId]?.shortName} / ${DRONE_CLASSES[droneId]?.shortName})</span><span>BEST ${fsBest.toLocaleString()} PTS</span>`;
+      const btnWrap = document.createElement('div');
+      btnWrap.className = 'btn-row';
+      const openFsBtn = document.createElement('button');
+      openFsBtn.type = 'button';
+      openFsBtn.className = 'setting-action-btn';
+      openFsBtn.textContent = 'Open Freestyle Leaderboard';
+      openFsBtn.addEventListener('click', () => {
+        this.audio?.playUiClick(true);
+        this.setTabById('freestyle');
+      });
+      btnWrap.appendChild(openFsBtn);
+      fsLinkBox.append(fsRow, btnWrap);
+      this.customEl.appendChild(fsLinkBox);
+    }
+
     // 2. Friend Ghost Share Codes (Export + Import)
     const ghostBox = document.createElement('div');
     ghostBox.className = 'subpanel';
@@ -1061,16 +1117,118 @@ export class SettingsUI {
     this.customEl.appendChild(ghostBox);
   }
 
+  _renderFreestyleCustomPanel() {
+    if (!this.tricks) return;
+    const mapId = this.settings.get('mapId');
+    const droneId = this.settings.get('droneId');
+    const board = this.tricks.getLeaderboard(mapId, droneId);
+    const snap = this.tricks.getSnapshot();
+    const prog = snap.career;
+
+    // 1. Live Session KPIs
+    const kpiGrid = document.createElement('div');
+    kpiGrid.className = 'progress-kpi-grid';
+    kpiGrid.id = 'freestyle-session-kpis';
+    const kpis = [
+      {
+        label: 'Session Score',
+        value: snap.sessionScore.toLocaleString(),
+        sub: `${snap.sessionTricksCount} trick${snap.sessionTricksCount === 1 ? '' : 's'} landed`,
+      },
+      {
+        label: 'Best Chain',
+        value: snap.bestChainScore.toLocaleString(),
+        sub: `Active mult ${snap.comboMultiplier.toFixed(1)}x`,
+      },
+      {
+        label: 'Map / Class Best',
+        value: snap.bestMapScore.toLocaleString(),
+        sub: `${MAPS[mapId]?.shortName || mapId} / ${DRONE_CLASSES[droneId]?.shortName || droneId}`,
+      },
+      {
+        label: 'Trick Bag',
+        value: `${prog.masteredCount} / ${prog.totalTrickTypes}`,
+        sub: `${prog.totalTricks} career tricks`,
+      },
+    ];
+    for (const k of kpis) {
+      const card = document.createElement('div');
+      card.className = 'kpi-card';
+      card.innerHTML =
+        `<div class="kpi-label">${k.label}</div>` +
+        `<div class="kpi-val">${k.value}</div>` +
+        `<div class="kpi-sub">${k.sub}</div>`;
+      kpiGrid.appendChild(card);
+    }
+    this.customEl.appendChild(kpiGrid);
+
+    // 2. Per-(Map, Drone Class) Top-5 Freestyle Leaderboard
+    const lbBox = document.createElement('div');
+    lbBox.className = 'subpanel';
+    lbBox.id = 'freestyle-leaderboard-panel';
+    const lbTitle = document.createElement('div');
+    lbTitle.className = 'subpanel-title';
+    lbTitle.innerHTML = `<span>Freestyle Top-5 Leaderboard</span><span>${MAPS[mapId]?.shortName} / ${DRONE_CLASSES[droneId]?.shortName}</span>`;
+    lbBox.appendChild(lbTitle);
+
+    if (board.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'subpanel-note';
+      empty.textContent =
+        'No freestyle scores recorded yet for this map and drone class. Switch to Acro (1) and chain Power Loops, Split-S, Matty Flips, Trippy Flips, Trippy Spins, Jukes, and Inverted Hangs.';
+      lbBox.appendChild(empty);
+    } else {
+      const table = document.createElement('table');
+      table.className = 'lb-table';
+      table.id = 'freestyle-leaderboard-table';
+      table.innerHTML =
+        '<thead><tr><th>#</th><th>Session Score</th><th>Best Chain</th><th>Tricks</th><th>Max Mult</th><th>Spawn</th></tr></thead>' +
+        '<tbody>' +
+        board
+          .map(
+            (e, i) =>
+              `<tr><td>${i + 1}</td><td>${Number(e.score || 0).toLocaleString()}</td>` +
+              `<td>${Number(e.bestChain || 0).toLocaleString()}</td>` +
+              `<td>${e.tricksCount || 0}</td>` +
+              `<td>${Number(e.maxMult || 1).toFixed(1)}x</td>` +
+              `<td>${String(e.spawnMode || 'free').toUpperCase()}</td></tr>`
+          )
+          .join('') +
+        '</tbody>';
+      lbBox.appendChild(table);
+    }
+    this.customEl.appendChild(lbBox);
+
+    // 3. All 7 Named Tricks Bag Breakdown
+    const bagBox = document.createElement('div');
+    bagBox.className = 'subpanel';
+    bagBox.innerHTML =
+      `<div class="subpanel-title"><span>Freestyle Trick Bag (7 Named Tricks)</span><span>${prog.masteredCount}/${prog.totalTrickTypes} LANDED</span></div>` +
+      '<div class="trick-bag-grid">' +
+      prog.trickBag
+        .map(
+          (t) =>
+            `<div class="trick-bag-item${t.landed ? ' landed' : ''}">` +
+            `<span class="trick-bag-name"><span class="trick-dot" style="background:${t.color}"></span>${t.name}</span>` +
+            `<span class="trick-bag-meta">${t.count}x | BEST ${t.best}</span>` +
+            '</div>'
+        )
+        .join('') +
+      '</div>';
+    this.customEl.appendChild(bagBox);
+  }
+
   _renderProgressCustomPanel() {
     const summary = this.race.getProgressionSummary();
     const schoolItems = this.school ? this.school.getItems() : [];
     const schoolDone = this.school ? this.school.getCompletedCount() : 0;
     const schoolTotal = schoolItems.length || 8;
     const customTracksTotal = this.courseStore ? this.courseStore.getTotalCustomCourseCount() : 0;
+    const fsProg = this.tricks ? this.tricks.getFreestyleProgressionSummary() : null;
 
     // 1. Career KPI summary strip
     const kpiGrid = document.createElement('div');
-    kpiGrid.className = 'progress-kpi-grid';
+    kpiGrid.className = fsProg ? 'progress-kpi-grid five-col' : 'progress-kpi-grid';
     const kpis = [
       { label: 'Total Laps Flown', value: String(summary.totalLaps), sub: 'All maps & custom tracks' },
       {
@@ -1089,6 +1247,13 @@ export class SettingsUI {
         sub: `${customTracksTotal} custom track${customTracksTotal === 1 ? '' : 's'} saved`,
       },
     ];
+    if (fsProg) {
+      kpis.push({
+        label: 'Freestyle Career',
+        value: `${fsProg.masteredCount} / ${fsProg.totalTrickTypes}`,
+        sub: `${fsProg.totalTricks} tricks | Chain ${fsProg.bestSingleChain.toLocaleString()}`,
+      });
+    }
     for (const k of kpis) {
       const card = document.createElement('div');
       card.className = 'kpi-card';
@@ -1100,19 +1265,19 @@ export class SettingsUI {
     }
     this.customEl.appendChild(kpiGrid);
 
-    // 2. Per-Map Medals Matrix (all 8 maps x 5 drone classes)
+    // 2. Per-Map Medals & Freestyle High Score Matrix (all 8 maps x 5 drone classes)
     const mapBox = document.createElement('div');
     mapBox.className = 'subpanel';
     const mapTitle = document.createElement('div');
     mapTitle.className = 'subpanel-title';
     mapTitle.innerHTML =
-      '<span>Medals Per Map (8 Maps x 5 Classes)</span><span>W / 3&quot; / 5&quot; / 7&quot; / X8</span>';
+      '<span>Medals &amp; Freestyle Per Map (8 Maps x 5 Classes)</span><span>W / 3&quot; / 5&quot; / 7&quot; / X8</span>';
     mapBox.appendChild(mapTitle);
 
     const table = document.createElement('table');
     table.className = 'lb-table progress-table';
     table.innerHTML =
-      '<thead><tr><th>Map</th><th>Best</th><th>Lap</th><th>Classes</th><th>Laps</th><th></th></tr></thead>';
+      '<thead><tr><th>Map</th><th>Best</th><th>Lap</th><th>FS Best</th><th>Classes</th><th>Laps</th><th></th></tr></thead>';
     const tbody = document.createElement('tbody');
 
     for (const row of summary.perMap) {
@@ -1122,6 +1287,8 @@ export class SettingsUI {
       const medalHtml = row.bestMedal
         ? `<span class="medal-badge ${row.bestMedal}">${row.bestMedal.toUpperCase()}</span>`
         : '<span class="progress-none">--</span>';
+      const fsBestVal = fsProg ? fsProg.bestByMap[row.mapId] || 0 : 0;
+      const fsBestHtml = fsBestVal > 0 ? fsBestVal.toLocaleString() : '<span class="progress-none">--</span>';
       const pipsHtml = DRONE_CLASS_ORDER.map((cid) => {
         const cm = row.byClass[cid]?.medal || 'none';
         return `<span class="class-pip ${cm}" title="${DRONE_CLASSES[cid].name}: ${cm.toUpperCase()}">${CLASS_PIP_LABELS[cid] || cid}</span>`;
@@ -1131,6 +1298,7 @@ export class SettingsUI {
         `<td>${m?.name || row.mapId}${customCount ? ` <span class="progress-custom-tag">+${customCount}C</span>` : ''}</td>` +
         `<td>${medalHtml}</td>` +
         `<td>${formatLapTime(row.bestLapMs)}</td>` +
+        `<td>${fsBestHtml}</td>` +
         `<td><div class="class-pip-row">${pipsHtml}</div></td>` +
         `<td>${row.laps}</td>` +
         '<td></td>';
@@ -1155,7 +1323,29 @@ export class SettingsUI {
     mapBox.appendChild(table);
     this.customEl.appendChild(mapBox);
 
-    // 3. Flight School 8-Milestone Completion Board
+    // 3. Freestyle Trick Mastery Board (7 Tricks)
+    if (fsProg) {
+      const trickBox = document.createElement('div');
+      trickBox.className = 'subpanel';
+      const tPct = Math.round((fsProg.masteredCount / Math.max(1, fsProg.totalTrickTypes)) * 100);
+      trickBox.innerHTML =
+        `<div class="subpanel-title"><span>Freestyle Trick Mastery</span><span>${fsProg.masteredCount}/${fsProg.totalTrickTypes} (${tPct}%) | ${fsProg.totalFreestyleScore.toLocaleString()} TOTAL PTS</span></div>` +
+        `<div class="progress-bar-track"><div class="progress-bar-fill" style="width:${tPct}%"></div></div>` +
+        '<div class="trick-bag-grid">' +
+        fsProg.trickBag
+          .map(
+            (t) =>
+              `<div class="trick-bag-item${t.landed ? ' landed' : ''}">` +
+              `<span class="trick-bag-name"><span class="trick-dot" style="background:${t.color}"></span>${t.name}</span>` +
+              `<span class="trick-bag-meta">${t.count}x | BEST ${t.best}</span>` +
+              '</div>'
+          )
+          .join('') +
+        '</div>';
+      this.customEl.appendChild(trickBox);
+    }
+
+    // 4. Flight School 8-Milestone Completion Board
     const schoolBox = document.createElement('div');
     schoolBox.className = 'subpanel';
     const pct = Math.round((schoolDone / Math.max(1, schoolTotal)) * 100);
@@ -1177,7 +1367,7 @@ export class SettingsUI {
 
     if (this.descEl) {
       this.descEl.textContent =
-        'Earn Gold, Silver, and Bronze medals across all 8 maps and 5 drone classes, finish all 8 Flight School drills, and build custom tracks.';
+        'Earn Gold, Silver, and Bronze medals across all 8 maps and 5 drone classes, master all 7 freestyle tricks, finish all 8 Flight School drills, and build custom tracks.';
     }
   }
 
@@ -1341,6 +1531,9 @@ export class SettingsUI {
       this.render();
     } else if (row.key === '__resetSchool') {
       if (this.onResetSchool) this.onResetSchool();
+    } else if (row.key === '__resetFreestyleSession') {
+      if (this.onResetFreestyleSession) this.onResetFreestyleSession();
+      this._buildCustomPanel();
     } else if (row.key === '__openEditor') {
       if (this.onOpenEditor) this.onOpenEditor();
     } else if (row.key === '__close') {

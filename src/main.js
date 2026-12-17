@@ -15,6 +15,7 @@ import { DronePhysics } from './physics.js';
 import { WorldManager } from './world.js';
 import { RaceManager } from './race.js';
 import { GhostManager } from './ghost.js';
+import { TrickEngine } from './tricks.js';
 import { FlightSchool } from './school.js';
 import { ReplayManager } from './replay.js';
 import { CameraRig } from './camera.js';
@@ -44,7 +45,12 @@ const courseStore = new CourseStore();
 const audio = new AudioEngine();
 const world = new WorldManager(scene);
 const ghost = new GhostManager();
-const school = new FlightSchool();
+const tricks = new TrickEngine(
+  settings.get('mapId'),
+  settings.get('droneId'),
+  settings.get('spawnMode')
+);
+const school = new FlightSchool(tricks);
 const replay = new ReplayManager();
 const cameraRig = new CameraRig(renderer.domElement);
 const hud = new HudController();
@@ -117,6 +123,7 @@ function syncHudAndRenderNow() {
   hud.syncContextChips({
     settings: settings.values,
     race,
+    tricks,
     activeCourseName: activeCourse?.name || 'Official Course',
   });
   syncDroneVisuals(0, physics);
@@ -167,6 +174,7 @@ function loadMapSync(activeMap, droneId) {
     customMedals: activeCourse.isCustom ? activeCourse.medals : null,
   });
   ghost.setContext(activeMap.id, droneId, activeCourse.courseId);
+  tricks.setContext(activeMap.id, droneId, settings.get('spawnMode'));
   replay.clear();
   input.resetKeyboardThrottle();
   world.updateGateHighlights(race.nextGateIndex, 0);
@@ -289,6 +297,7 @@ function applyDroneImmediate(droneId) {
     customMedals: activeCourse.isCustom ? activeCourse.medals : null,
   });
   ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
+  tricks.setContext(activeMap.id, vals.droneId, vals.spawnMode);
   replay.clear();
   input.resetKeyboardThrottle();
   syncHudAndRenderNow();
@@ -314,6 +323,7 @@ function applyCourseForCurrentMap(courseId, { startRace = false } = {}) {
     customMedals: activeCourse.isCustom ? activeCourse.medals : null,
   });
   ghost.setContext(activeMap.id, droneId, activeCourse.courseId);
+  tricks.setContext(activeMap.id, droneId, settings.get('spawnMode'));
   replay.clear();
   input.resetKeyboardThrottle();
   world.updateGateHighlights(race.nextGateIndex, 0);
@@ -400,6 +410,7 @@ function applyAllSettings(changedKeys = null) {
       customMedals: activeCourse.isCustom ? activeCourse.medals : null,
     });
     ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
+    tricks.setContext(activeMap.id, vals.droneId, vals.spawnMode);
     replay.clear();
     input.resetKeyboardThrottle();
     syncHudAndRenderNow();
@@ -454,12 +465,21 @@ settingsUI = new SettingsUI({
   audio,
   courseStore,
   school,
+  tricks,
   onClose: () => {
     input.setMenuActive(paused);
   },
   onResetSchool: () => {
     school.resetProgress();
     race.notifyBanner('Flight School reset', 1.6);
+  },
+  onResetFreestyleSession: () => {
+    tricks.startNewSession(
+      settings.get('mapId'),
+      settings.get('droneId'),
+      settings.get('spawnMode')
+    );
+    race.notifyBanner('Fresh Freestyle session started', 1.4);
   },
   onOpenEditor: () => {
     openEditorMode();
@@ -510,6 +530,11 @@ function handleRestartCourse() {
   input.resetKeyboardThrottle();
   race.restartCourse(true);
   ghost.stopRecording();
+  tricks.startNewSession(
+    settings.get('mapId'),
+    settings.get('droneId'),
+    settings.get('spawnMode')
+  );
 }
 
 function toggleReplayMode() {
@@ -624,6 +649,13 @@ document.getElementById('hud-school-btn')?.addEventListener('click', () => {
   audio.playUiClick();
   settings.set('showSchool', !settings.get('showSchool'));
 });
+document.getElementById('hud-freestyle-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  paused = false;
+  settingsUI.show();
+  settingsUI.setTabById('freestyle');
+  input.setMenuActive(true);
+});
 document.getElementById('hud-audio-btn')?.addEventListener('click', () => {
   const enabled = audio.toggleMute();
   settings.set('audioMuted', !enabled);
@@ -644,7 +676,7 @@ document.getElementById('hud-progress-btn')?.addEventListener('click', () => {
   audio.playUiClick(true);
   paused = false;
   settingsUI.show();
-  settingsUI.setTab(3);
+  settingsUI.setTabById('progress');
   input.setMenuActive(true);
 });
 document.getElementById('hud-settings-btn')?.addEventListener('click', () => {
@@ -680,7 +712,7 @@ document.getElementById('btn-pause-progress')?.addEventListener('click', () => {
   audio.playUiClick(true);
   paused = false;
   settingsUI.show();
-  settingsUI.setTab(3);
+  settingsUI.setTabById('progress');
   input.setMenuActive(true);
 });
 document.getElementById('btn-pause-replay')?.addEventListener('click', () => {
@@ -754,6 +786,7 @@ window.__WHOOP_SIM_STATE = () => ({
   textures: renderer.info.memory.textures,
   schoolDone: school.getCompletedCount(),
   schoolTotal: school.getItems().length,
+  freestyle: tricks.getSnapshot(),
   replayFrames: replay.count,
   photoMode,
   editorActive: Boolean(editor?.active),
@@ -885,7 +918,7 @@ function animate(now) {
     if (actions.openProgress) {
       paused = false;
       settingsUI.show();
-      settingsUI.setTab(3);
+      settingsUI.setTabById('progress');
       input.setMenuActive(true);
     }
     if (actions.toggleSettings) {
@@ -1025,7 +1058,18 @@ function animate(now) {
           ghost.recordSample(race.currentLapMs, physics.position, physics.quaternion);
         }
 
-        const hoverAlerts = school.updateFlight(stepDt, physics);
+        const trickStep = tricks.step(stepDt, physics);
+        if (trickStep.trickFired && trickStep.trickEvent) {
+          const ev = trickStep.trickEvent;
+          audio.playTrickChime(
+            ev.comboCount,
+            ev.trickId === 'matty_flip' || ev.trickId === 'trippy_spin'
+          );
+        } else if (trickStep.comboLost) {
+          audio.playComboLost();
+        }
+
+        const hoverAlerts = school.updateFlight(stepDt, physics, trickStep);
         if (hoverAlerts.length > 0) {
           race.notifyBanner(hoverAlerts[0], 2.8);
           audio.playSchoolChime();
@@ -1064,6 +1108,7 @@ function animate(now) {
     race,
     ghost,
     school,
+    tricks,
     replay,
     settings: settings.values,
     cameraMode: cameraRig.mode,

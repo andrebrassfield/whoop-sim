@@ -1,13 +1,15 @@
-// Fixed-timestep multi-class FPV flight physics for Whoop Sim v4:
+// Fixed-timestep multi-class FPV flight physics for Whoop Sim v5:
 // Betaflight Actual Rates, Angle/Acro flight controllers, quadratic thrust/drag,
 // per-class throttle punch & optional motor response lag, descent & near-structure
 // propwash/turbulence, ground-effect cushion, toggleable per-map wind gusts,
-// static + dynamic AABB collisions, crash/impact signals, last-gate respawn, and battery sag.
+// static + dynamic AABB collisions, crash/impact signals, last-gate respawn,
+// battery sag, and zero-allocation gyro/PID/proximity telemetry for tricks & Blackbox OSD.
 
 import * as THREE from 'three';
 import { PHYSICS, getDroneClass } from './config.js';
 
 const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
 
 export function applyActualRates(stick, centerRateDeg, maxRateDeg, expo) {
   const x = Math.max(-1, Math.min(1, stick));
@@ -55,6 +57,7 @@ export class DronePhysics {
     this.motorLag = 'off'; // 'off' | 'subtle' | 'realistic'
     this.propwashIntensity = 0;
     this.nearStructureFactor = 0;
+    this.nearestStructureDist = 99;
     this.grounded = true;
     this.tumbleTimer = 0;
     this.crashed = false;
@@ -62,6 +65,30 @@ export class DronePhysics {
     this.lastImpactStrength = 0;
     this.simTime = 0;
     this.currentWindStrength = 0;
+
+    // Zero-allocation Betaflight-style gyro & simulated PID telemetry (deg/s)
+    // Sign convention matches Mode 2 sticks: +roll right, +pitch forward, +yaw right
+    this.setpointRollDeg = 0;
+    this.setpointPitchDeg = 0;
+    this.setpointYawDeg = 0;
+    this.gyroRollDeg = 0;
+    this.gyroPitchDeg = 0;
+    this.gyroYawDeg = 0;
+    this.pidErrorRoll = 0;
+    this.pidErrorPitch = 0;
+    this.pidErrorYaw = 0;
+    this.pidPRoll = 0;
+    this.pidPPitch = 0;
+    this.pidPYaw = 0;
+    this.pidIRoll = 0;
+    this.pidIPitch = 0;
+    this.pidIYaw = 0;
+    this.pidDRoll = 0;
+    this.pidDPitch = 0;
+    this.pidDYaw = 0;
+    this._prevGyroRollDeg = 0;
+    this._prevGyroPitchDeg = 0;
+    this._prevGyroYawDeg = 0;
 
     // Cosmetic battery voltage sag & distance telemetry
     this.batteryCharge = 1.0;
@@ -164,6 +191,28 @@ export class DronePhysics {
     this.punchPop = 0;
     this.propwashIntensity = 0;
     this.nearStructureFactor = 0;
+    this.nearestStructureDist = 99;
+    this.setpointRollDeg = 0;
+    this.setpointPitchDeg = 0;
+    this.setpointYawDeg = 0;
+    this.gyroRollDeg = 0;
+    this.gyroPitchDeg = 0;
+    this.gyroYawDeg = 0;
+    this.pidErrorRoll = 0;
+    this.pidErrorPitch = 0;
+    this.pidErrorYaw = 0;
+    this.pidPRoll = 0;
+    this.pidPPitch = 0;
+    this.pidPYaw = 0;
+    this.pidIRoll = 0;
+    this.pidIPitch = 0;
+    this.pidIYaw = 0;
+    this.pidDRoll = 0;
+    this.pidDPitch = 0;
+    this.pidDYaw = 0;
+    this._prevGyroRollDeg = 0;
+    this._prevGyroPitchDeg = 0;
+    this._prevGyroYawDeg = 0;
     this.grounded = !p.isGateRespawn;
     this.tumbleTimer = 0;
     this.crashed = false;
@@ -340,14 +389,16 @@ export class DronePhysics {
         (this._targetRates.z * groundYawAtten - this.angularVelocity.z) * blend;
     }
 
-    // Measure proximity to walls/structures/ground for aerodynamic turbulence & ground effect (zero allocs)
+    // Measure proximity to walls/structures/ground for aerodynamic turbulence, ground effect, & trick risk bonus (zero allocs)
     const speedMag = this.velocity.length();
     const angMag = this.angularVelocity.length();
     let nearStruct = 0;
+    let nearestDist = 99;
     let groundClearance = Math.max(0, this.position.y - this.bounds.minY);
     if (!this.grounded && !this.crashed) {
       const probeR = 1.65;
-      const probeRSq = probeR * probeR;
+      const riskProbeR = 4.0;
+      const riskProbeRSq = riskProbeR * riskProbeR;
       const px = this.position.x;
       const py = this.position.y;
       const pz = this.position.z;
@@ -360,11 +411,29 @@ export class DronePhysics {
         const dy = py - cy;
         const dz = pz - cz;
         const dSq = dx * dx + dy * dy + dz * dz;
-        if (dSq < probeRSq) {
+        if (dSq < riskProbeRSq) {
           const d = Math.sqrt(dSq);
-          const f = 1 - d / probeR;
-          if (f > nearStruct) nearStruct = f;
-          if (py >= box.maxY && dy < groundClearance) groundClearance = dy;
+          if (d < nearestDist) nearestDist = d;
+          if (d < probeR) {
+            const f = 1 - d / probeR;
+            if (f > nearStruct) nearStruct = f;
+            if (py >= box.maxY && dy < groundClearance) groundClearance = dy;
+          }
+        }
+      }
+      for (let i = 0; i < this.dynamicColliders.length; i += 1) {
+        const box = this.dynamicColliders[i];
+        if (box.maxX <= box.minX) continue;
+        const cx = Math.max(box.minX, Math.min(px, box.maxX));
+        const cy = Math.max(box.minY, Math.min(py, box.maxY));
+        const cz = Math.max(box.minZ, Math.min(pz, box.maxZ));
+        const dx = px - cx;
+        const dy = py - cy;
+        const dz = pz - cz;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq < riskProbeRSq) {
+          const d = Math.sqrt(dSq);
+          if (d < nearestDist) nearestDist = d;
         }
       }
       // Also account for proximity to ceiling/walls on enclosed maps
@@ -375,11 +444,13 @@ export class DronePhysics {
         this.bounds.maxZ - pz,
         this.bounds.maxY - py
       );
+      if (wallDist < nearestDist) nearestDist = Math.max(0, wallDist);
       if (wallDist < probeR) {
         nearStruct = Math.max(nearStruct, 1 - Math.max(0, wallDist) / probeR);
       }
     }
     this.nearStructureFactor = nearStruct;
+    this.nearestStructureDist = nearestDist;
 
     let washTotal = 0;
     if (!this.grounded && !this.crashed && this.throttle > 0.14) {
@@ -408,6 +479,52 @@ export class DronePhysics {
         ? cls.tumbleAngularDamping
         : cls.angularDamping * 0.25;
     this.angularVelocity.multiplyScalar(Math.exp(-angDamp * dt));
+
+    // Update zero-allocation Betaflight gyro & simulated PID telemetry readout (deg/s)
+    const spRol = -this._targetRates.z * groundYawAtten * RAD2DEG;
+    const spPit = -this._targetRates.x * groundYawAtten * RAD2DEG;
+    const spYaw = -this._targetRates.y * groundYawAtten * RAD2DEG;
+    const gyRol = -this.angularVelocity.z * RAD2DEG;
+    const gyPit = -this.angularVelocity.x * RAD2DEG;
+    const gyYaw = -this.angularVelocity.y * RAD2DEG;
+
+    this.setpointRollDeg = spRol;
+    this.setpointPitchDeg = spPit;
+    this.setpointYawDeg = spYaw;
+    this.gyroRollDeg = gyRol;
+    this.gyroPitchDeg = gyPit;
+    this.gyroYawDeg = gyYaw;
+
+    const eRol = spRol - gyRol;
+    const ePit = spPit - gyPit;
+    const eYaw = spYaw - gyYaw;
+    this.pidErrorRoll = eRol;
+    this.pidErrorPitch = ePit;
+    this.pidErrorYaw = eYaw;
+
+    // Simulated Betaflight-style PID loop terms (kp/ki/kd scaled to readable [-500..+500] range)
+    const iDecay = this.grounded || this.crashed ? 0.85 : Math.exp(-2.8 * dt);
+    const invDt = 1 / Math.max(1e-4, dt);
+    const dAlpha = Math.min(1, dt * 28);
+
+    this.pidPRoll = eRol * 0.58;
+    this.pidPPitch = ePit * 0.62;
+    this.pidPYaw = eYaw * 0.52;
+
+    this.pidIRoll = Math.max(-220, Math.min(220, this.pidIRoll * iDecay + eRol * 1.45 * dt));
+    this.pidIPitch = Math.max(-220, Math.min(220, this.pidIPitch * iDecay + ePit * 1.55 * dt));
+    this.pidIYaw = Math.max(-220, Math.min(220, this.pidIYaw * iDecay + eYaw * 1.25 * dt));
+
+    const rawDRol = -(gyRol - this._prevGyroRollDeg) * invDt * 0.018;
+    const rawDPit = -(gyPit - this._prevGyroPitchDeg) * invDt * 0.02;
+    const rawDYaw = -(gyYaw - this._prevGyroYawDeg) * invDt * 0.008;
+    this.pidDRoll += (rawDRol - this.pidDRoll) * dAlpha;
+    this.pidDPitch += (rawDPit - this.pidDPitch) * dAlpha;
+    this.pidDYaw += (rawDYaw - this.pidDYaw) * dAlpha;
+
+    this._prevGyroRollDeg = gyRol;
+    this._prevGyroPitchDeg = gyPit;
+    this._prevGyroYawDeg = gyYaw;
 
     const omegaMag = this.angularVelocity.length();
     if (omegaMag > 1e-6) {

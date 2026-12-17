@@ -1,7 +1,8 @@
-// Dark aviation telemetry HUD controller for Whoop Sim v3:
-// Preserves all v1/v2 HUD elements, adds cosmetic LiPo battery sag, distance link
-// quality, lightweight 2D canvas FPV analog static burst/distance snow, medal badge,
-// gate-pass split flash, Replay scrub-bar updates, and Photo Mode HUD hiding.
+// Dark aviation telemetry HUD controller for Whoop Sim v5:
+// Preserves all v1-v4 HUD elements, adds Freestyle trick combo feed & session score
+// readout, cosmetic LiPo battery sag, distance link quality, lightweight 2D canvas
+// FPV analog static burst/distance snow, medal badge, gate-pass split flash,
+// Replay scrub-bar updates, and Photo Mode HUD hiding.
 
 import { getDroneClass } from './config.js';
 import { getMapDef } from './maps.js';
@@ -24,7 +25,17 @@ export class HudController {
     this.elMap = document.getElementById('hud-map');
     this.elDrone = document.getElementById('hud-drone');
     this.elSchoolBtn = document.getElementById('hud-school-btn');
+    this.elFreestyleBtn = document.getElementById('hud-freestyle-btn');
     this.elAudioBtn = document.getElementById('hud-audio-btn');
+
+    this.elFreestyleFeed = document.getElementById('freestyle-feed');
+    this.elFsSessionScore = document.getElementById('fs-session-score');
+    this.elFsComboMult = document.getElementById('fs-combo-mult');
+    this.elFsBestChain = document.getElementById('fs-best-chain');
+    this.elFsComboBarTrack = document.getElementById('fs-combo-bar-track');
+    this.elFsComboBarFill = document.getElementById('fs-combo-bar-fill');
+    this.elFsComboStatus = document.getElementById('fs-combo-status');
+    this.elFsTrickList = document.getElementById('fs-trick-list');
 
     this.elGate = document.getElementById('hud-gate');
     this.elLapNum = document.getElementById('hud-lap-num');
@@ -78,6 +89,8 @@ export class HudController {
     this._lastSchoolSig = '';
     this._lastAudioSig = '';
     this._lastGhostSig = '';
+    this._lastFsBtnSig = '';
+    this._lastFsFeedSig = '';
   }
 
   triggerStaticBurst(amount = 0.85) {
@@ -93,7 +106,7 @@ export class HudController {
   }
 
   // Immediate chip sync when Settings changes map, weather, or drone class while panel is open
-  syncContextChips({ settings, race, activeCourseName }) {
+  syncContextChips({ settings, race, tricks, activeCourseName }) {
     if (!settings) return;
     const mapDef = getMapDef(settings.mapId);
     const customMark = activeCourseName && activeCourseName !== 'Official Course' ? '*' : '';
@@ -140,6 +153,13 @@ export class HudController {
         this.elMedal.textContent = medal.toUpperCase();
         this.elMedal.className = `medal-badge ${medal}`;
       }
+    }
+    if (tricks && this.elFreestyleBtn) {
+      const score = tricks.sessionScore;
+      const lbl = `FS ${score.toLocaleString()}`;
+      this._lastFsBtnSig = `${lbl}|0`;
+      this.elFreestyleBtn.textContent = lbl;
+      this.elFreestyleBtn.classList.remove('combo-hot');
     }
   }
 
@@ -188,6 +208,7 @@ export class HudController {
     race,
     ghost,
     school,
+    tricks,
     replay,
     settings,
     cameraMode,
@@ -466,6 +487,94 @@ export class HudController {
               `</li>`
           )
           .join('');
+      }
+    }
+
+    // Freestyle HUD chip & live combo feed
+    if (tricks) {
+      const sessScore = tricks.sessionScore;
+      const comboActive = tricks.comboTimer > 0 && tricks.comboCount > 0;
+      const fsBtnText = comboActive
+        ? `FS ${sessScore.toLocaleString()} (${tricks.comboMultiplier.toFixed(1)}x)`
+        : `FS ${sessScore.toLocaleString()}`;
+      const fsBtnSig = `${fsBtnText}|${comboActive ? 1 : 0}`;
+      if (fsBtnSig !== this._lastFsBtnSig && this.elFreestyleBtn) {
+        this._lastFsBtnSig = fsBtnSig;
+        this.elFreestyleBtn.textContent = fsBtnText;
+        this.elFreestyleBtn.classList.toggle('combo-hot', comboActive);
+      }
+
+      const activeFeedCount = tricks.feed.reduce((acc, it) => acc + (it.active ? 1 : 0), 0);
+      const showFeed =
+        settings.spawnMode === 'free' ||
+        settings.blackboxOsdEnabled ||
+        comboActive ||
+        activeFeedCount > 0 ||
+        tricks.comboStatusTimer > 0 ||
+        sessScore > 0;
+
+      if (this.elFreestyleFeed) {
+        this.elFreestyleFeed.hidden = !showFeed;
+        if (showFeed) {
+          if (this.elFsComboBarTrack && this.elFsComboBarFill) {
+            this.elFsComboBarTrack.hidden = !comboActive;
+            if (comboActive) {
+              this.elFsComboBarFill.style.width = `${(tricks.comboTimeRatio * 100).toFixed(1)}%`;
+            }
+          }
+
+          let feedItemsSig = '';
+          for (let i = 0; i < tricks.feed.length; i += 1) {
+            const it = tricks.feed[i];
+            if (it.active) feedItemsSig += `${it.seq},`;
+          }
+          const statusActive = tricks.comboStatusTimer > 0 ? `${tricks.comboStatusKind}:${tricks.comboStatusText}` : '';
+          const fsSig = `${sessScore}|${tricks.effectiveBestChain}|${tricks.comboMultiplier.toFixed(2)}|${comboActive ? 1 : 0}|${statusActive}|${feedItemsSig}`;
+
+          if (fsSig !== this._lastFsFeedSig) {
+            this._lastFsFeedSig = fsSig;
+            if (this.elFsSessionScore) {
+              this.elFsSessionScore.textContent = sessScore.toLocaleString();
+            }
+            if (this.elFsComboMult) {
+              this.elFsComboMult.textContent = comboActive
+                ? `${tricks.comboMultiplier.toFixed(1)}x (${tricks.comboCount})`
+                : `${tricks.comboMultiplier.toFixed(1)}x`;
+              this.elFsComboMult.classList.toggle('hot', comboActive && tricks.comboMultiplier > 1.0);
+            }
+            if (this.elFsBestChain) {
+              this.elFsBestChain.textContent = comboActive
+                ? `CHAIN ${tricks.activeChainScore.toLocaleString()}`
+                : `BEST CHAIN ${tricks.effectiveBestChain.toLocaleString()}`;
+            }
+            if (this.elFsComboStatus) {
+              if (statusActive) {
+                this.elFsComboStatus.hidden = false;
+                this.elFsComboStatus.textContent = tricks.comboStatusText;
+                this.elFsComboStatus.className = `fs-combo-status ${tricks.comboStatusKind}`;
+              } else {
+                this.elFsComboStatus.hidden = true;
+              }
+            }
+            if (this.elFsTrickList) {
+              let html = '';
+              for (let i = 0; i < tricks.feed.length; i += 1) {
+                const it = tricks.feed[i];
+                if (!it.active) continue;
+                const prox = it.riskBonus > 0 ? `<span class="fs-prox-tag">PROX +${it.riskBonus}</span>` : '';
+                html +=
+                  `<li class="fs-trick-item" style="border-left-color:${it.color}">` +
+                  `<span class="fs-trick-name">${it.name}</span>` +
+                  `<span class="fs-trick-tags">` +
+                  `${prox}` +
+                  `<span class="fs-grade grade-${it.grade}">${it.grade}</span>` +
+                  `<span class="fs-pts">+${it.awardedScore}</span>` +
+                  `</span></li>`;
+              }
+              this.elFsTrickList.innerHTML = html;
+            }
+          }
+        }
       }
     }
 

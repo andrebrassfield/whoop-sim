@@ -449,6 +449,21 @@ export class AudioEngine {
     });
   }
 
+  playTrickChime(comboCount = 1, rare = false) {
+    const step = Math.min(8, Math.max(0, comboCount - 1));
+    const base = (rare ? 660 : 540) * Math.pow(1.06, step);
+    this.playTone(base, 0.085, 0.042, 'triangle', 0);
+    this.playTone(base * 1.25, 0.11, 0.046, 'triangle', 0.055);
+    if (rare || comboCount >= 3) {
+      this.playTone(base * 1.5, 0.13, 0.04, 'sine', 0.11);
+    }
+  }
+
+  playComboLost() {
+    this.playTone(320, 0.09, 0.036, 'sawtooth', 0);
+    this.playTone(215, 0.14, 0.032, 'sawtooth', 0.07);
+  }
+
   playThunderRumble() {
     if (!this.initialized || !this.ctx || !this.noiseBuffer || this.muted || this.ctx.state !== 'running') {
       return;
