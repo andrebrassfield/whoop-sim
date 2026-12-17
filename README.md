@@ -18,6 +18,35 @@ Local, offline browser FPV and tinywhoop simulator for macOS and Windows (Chrome
 4. Your browser opens straight into **Neon Bando** in FPV with the **75mm Whoop** in **ANGLE** mode. Wiggle a stick or press a button to activate the controller (the top-left chip switches from `Keyboard` to your controller name with a cyan dot).
 5. Push the left stick up past the hover tick (55% for Whoop) and fly through glowing cyan Gate 1.
 
+## Playing on Windows
+
+No installs, no admin rights, and no build step required.
+
+1. Download the repo:
+   - **ZIP download (no Git needed)**: On GitHub, click the green **Code** button, choose **Download ZIP**, then right-click the downloaded ZIP and click **Extract All**.
+   - **Or with Git**:
+     ```cmd
+     git clone <repo-url> whoop-sim
+     ```
+2. Open the extracted folder and double-click **`serve.bat`**.
+   - A console window starts a local PowerShell web server on `127.0.0.1` (first free port from `4173`, loopback only) and opens your default browser directly into the sim.
+   - If Windows SmartScreen warns on a freshly downloaded ZIP, click **More info** -> **Run anyway**.
+   - Press `Ctrl-C` or close the console window when you are done playing.
+3. **Python fallback** (if you already have Python installed):
+   ```cmd
+   python -m http.server 4173
+   ```
+   Then open `http://127.0.0.1:4173/` in Chrome or Edge.
+
+### Windows Controller Notes
+- **DualSense / DualSense Edge (PS5)**: Pairs over Bluetooth or plugs in via USB-C on Windows Chrome or Edge. Wiggle a stick or press a button after the sim opens to switch from `Keyboard` to your controller.
+- **DJI FPV Remote Controller 2**:
+  1. Use a real **USB-C data cable** (charge-only cables will not appear as a controller).
+  2. **Close DJI Assistant 2** first if it is installed so it does not lock the USB HID interface.
+  3. Plug the USB-C cable into your PC, then **power on the controller** (short press, then press and hold until the battery LEDs chime on).
+  4. Open **Settings** (`O` or `Tab`) -> **Controller** and run the **Bind Sticks Wizard** to map and save your sticks.
+  5. If the controller does not appear in the gamepad list (or axes stay stuck in Chrome/Edge), click **Connect DJI (WebHID 0x2ca3)** in Chrome or Edge and select the DJI device in the browser prompt.
+
 ## What Is New in v4
 
 - **No-Cache Local Server & Immediate Map Switching**:
