@@ -924,7 +924,7 @@ export class TrickEngine {
           this._majorFlipCooldown = 0.55;
           this._loopActive = false;
           this._tfActive = false;
-        } else {
+        } else if (upY > 0.86 && wx < 0.45) {
           this._loopActive = false;
         }
       } else if (
@@ -967,6 +967,7 @@ export class TrickEngine {
       }
     } else if (this._splitStage === 1) {
       this._splitTimer += dt;
+      if (physics.position.y > this._splitEntryY) this._splitEntryY = physics.position.y;
       if (physics.velocity.y < this._splitMinVy) this._splitMinVy = physics.velocity.y;
       if (speed > this._splitPeakSpeed) this._splitPeakSpeed = speed;
       if (dist < this._splitMinDist) this._splitMinDist = dist;
@@ -981,7 +982,7 @@ export class TrickEngine {
         this._splitPitch >= 2.25 &&
         upY > 0.58 &&
         this._splitTimer <= 4.5 &&
-        (this._splitEntryY - physics.position.y >= 0.45 || this._splitMinVy < -1.15)
+        (this._splitEntryY - physics.position.y >= 0.35 || this._splitMinVy < -0.85)
       ) {
         if (this._cdSplitS <= 0 && this._majorFlipCooldown <= 0) {
           const dropBonus = clamp((this._splitEntryY - physics.position.y) / 4.5, 0, 0.2);

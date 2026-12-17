@@ -1,9 +1,10 @@
-// Main entry point for Whoop Sim v4:
+// Main entry point for Whoop Sim v5:
 // Wires Three.js renderer, 8 dynamic maps with alternate outdoor snow/storm weather,
 // in-game Track Editor with custom courses & WS4C1 share codes, 5 drone classes,
-// 120 Hz physics with propwash/turbulence, wind toggle, throttle punch & motor lag,
-// Bind Sticks + WebHID, Top-5 leaderboards + medals + Progression, dual ghosts,
-// 8-milestone Flight School, 60s Replay viewer, Photo Mode, crash debris/FX, and audio.
+// 120 Hz physics with propwash/turbulence, unified freestyle trick engine & combo scoring,
+// Betaflight-style Blackbox telemetry OSD synced to 60s Replay, Bind Sticks + WebHID,
+// Top-5 race & freestyle leaderboards, medals + Career Progression, dual ghosts,
+// 8-milestone Flight School, Photo Mode, crash debris/FX, and procedural audio.
 
 import * as THREE from 'three';
 import { DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
@@ -548,6 +549,24 @@ function handleRestartCourse() {
 function toggleBlackboxOsd() {
   const next = !settings.get('blackboxOsdEnabled');
   settings.set('blackboxOsdEnabled', next);
+  hud.syncContextChips({
+    settings: settings.values,
+    race,
+    tricks,
+    activeCourseName: activeCourse?.name || 'Official Course',
+  });
+  blackboxOsd.update({
+    dt: 0,
+    settings: settings.values,
+    inputState: input.state,
+    physics,
+    tricks,
+    replay,
+    paused,
+    settingsOpen: settingsUI.open,
+    photoMode,
+    editorActive: editor.active,
+  });
   if (!replay.active) {
     race.notifyBanner(next ? 'Blackbox OSD ON (K)' : 'Blackbox OSD OFF (K)', 1.1);
   }
@@ -786,7 +805,7 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v4',
+  version: 'v5',
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
@@ -818,6 +837,7 @@ window.__WHOOP_SIM_STATE = () => ({
   replayActive: replay.active,
   replayDuration: replay.duration,
   replayPlayTime: replay.playTime,
+  simTime: physics.simTime,
   photoMode,
   editorActive: Boolean(editor?.active),
   batteryV: physics.batteryTotalV,

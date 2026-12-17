@@ -1,4 +1,4 @@
-/* Dark aviation-telemetry HUD, FPV FX, Replay, Photo Mode, and Tabbed Settings styling for Whoop Sim v3. */
+/* Dark aviation-telemetry HUD, Freestyle combo feed, Blackbox OSD, FPV FX, Replay, Photo Mode, and Tabbed Settings styling for Whoop Sim v5. */
 
 :root {
   --bg: #0a0d13;
@@ -1641,7 +1641,7 @@ body {
 .blackbox-osd {
   position: fixed;
   left: 50%;
-  bottom: 72px;
+  bottom: 88px;
   transform: translateX(-50%);
   width: min(776px, calc(100vw - 28px));
   padding: 6px 8px;

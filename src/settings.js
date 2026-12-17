@@ -1,9 +1,11 @@
-// Persistent settings manager backed by localStorage (v4, migrating v3/v2 values).
-// Defaults keep v1/v2/v3 proven Whoop values while supporting 5 drone classes, 8 maps,
-// outdoor alternate weather, wind toggle, motor lag, and Betaflight rates presets.
+// Persistent settings manager backed by localStorage (v5, auto-migrating v4/v3/v2 values).
+// Defaults keep v1-v4 proven Whoop values while supporting 5 drone classes, 8 maps,
+// outdoor alternate weather, wind toggle, motor lag, Betaflight rates presets,
+// and Blackbox telemetry OSD visibility and opacity.
 
 import { DEFAULT_SETTINGS, DRONE_CLASSES, RATES_PRESETS, getDroneClass } from './config.js';
 
+const STORAGE_KEY_V5 = 'whoop_sim_v5_settings';
 const STORAGE_KEY_V4 = 'whoop_sim_v4_settings';
 const STORAGE_KEY_V3 = 'whoop_sim_v3_settings';
 const STORAGE_KEY_V2 = 'whoop_sim_v2_settings';
@@ -33,10 +35,13 @@ export class SettingsManager {
   _load() {
     const out = { ...DEFAULT_SETTINGS };
     try {
-      const raw =
-        window.localStorage.getItem(STORAGE_KEY_V4) ||
-        window.localStorage.getItem(STORAGE_KEY_V3) ||
-        window.localStorage.getItem(STORAGE_KEY_V2);
+      const rawV5 = window.localStorage.getItem(STORAGE_KEY_V5);
+      const rawLegacy =
+        !rawV5 &&
+        (window.localStorage.getItem(STORAGE_KEY_V4) ||
+          window.localStorage.getItem(STORAGE_KEY_V3) ||
+          window.localStorage.getItem(STORAGE_KEY_V2));
+      const raw = rawV5 || rawLegacy;
       if (!raw) return out;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return out;
@@ -116,6 +121,10 @@ export class SettingsManager {
       if (Number.isFinite(parsed.blackboxOsdOpacity)) {
         out.blackboxOsdOpacity = clamp(Math.round(parsed.blackboxOsdOpacity * 100) / 100, 0.25, 1.0);
       }
+      if (!rawV5 && rawLegacy) {
+        // Persist migrated values to v5 key while leaving legacy v4/v3/v2 keys intact
+        window.localStorage.setItem(STORAGE_KEY_V5, JSON.stringify(out));
+      }
     } catch {
       // Ignore storage errors
     }
@@ -124,7 +133,7 @@ export class SettingsManager {
 
   _save() {
     try {
-      window.localStorage.setItem(STORAGE_KEY_V4, JSON.stringify(this.values));
+      window.localStorage.setItem(STORAGE_KEY_V5, JSON.stringify(this.values));
     } catch {
       // Ignore storage quota or private mode
     }

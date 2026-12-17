@@ -1,4 +1,4 @@
-// Central tunable configuration for Whoop Sim v4.
+// Central tunable configuration for Whoop Sim v5.
 // Preserves v1/v2/v3 proven defaults for the 75mm Whoop class and expands to 5 drone
 // classes (including 7-Inch Long Range and X8 CineLifter), Betaflight rates presets,
 // per-class throttle punch & spool profiles, wind toggle, and motor lag options.

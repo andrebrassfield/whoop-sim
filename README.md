@@ -1,4 +1,4 @@
-# Whoop Sim v4
+# Whoop Sim v5
 
 Local, offline browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
@@ -50,6 +50,21 @@ No installs, no admin rights, and no build step required.
   3. Plug the USB-C cable into your PC, then **power on the controller** (short press, then press and hold until the battery LEDs chime on).
   4. Open **Settings** (`O` or `Tab`) -> **Controller** and run the **Bind Sticks Wizard** to map and save your sticks.
   5. If the controller does not appear in the gamepad list (or axes stay stuck in Chrome/Edge), click **Connect DJI (WebHID 0x2ca3)** in Chrome or Edge and select the DJI device in the browser prompt.
+
+## What Is New in v5
+
+- **Unified 120 Hz Freestyle Trick Engine & Combo Scoring**:
+  - Single maneuver detector running on live 120 Hz attitude, angular-rate, throttle, and velocity telemetry with zero per-frame allocations, unified with Flight School (Power Loop, Split-S, and 15s Acro Line share one detector).
+  - Recognizes 7 named freestyle tricks live: **Power Loop**, **Split-S**, **Matty Flip** (backflip with yaw reversal exiting facing your entry line), **Trippy Flip** (multi-axis coupled flip), **Trippy Spin** (sustained inverted yaw spin), **Juke** (rapid roll reversal), and **Inverted Hang** (sustained inverted float).
+  - Per-trick quality scoring evaluates rotation completeness, smoothness, class-normalized speed, and a structure proximity risk bonus (`PROX +pts`) with live score popups and `S/A/B/C` grades in the combo feed.
+  - Distinct tricks chained within a 5.5s window stack a multiplier (up to `5.0x`); going idle banks the chain cleanly while crashing resets the active chain and multiplier. Session score totals all tricks plus best chain.
+  - Per-`(map, drone class)` Top-5 Freestyle leaderboard persisted in `localStorage` (`whoop_sim_v5_freestyle`), linked to every map's Free Flight freestyle pad, a dedicated **Freestyle** tab (`FS` HUD chip), and rolled into **Career Progression** (`L`) with a 7-trick mastery tracker and per-map freestyle highs.
+- **Betaflight-Style Blackbox Telemetry OSD (`K` or DualSense D-pad Right)**:
+  - Toggleable 2D overlay with zero WebGL draw-call overhead: dual Mode 2 stick crosshairs with fading phosphor trails (Throttle/Yaw + Pitch/Roll), vertical throttle bar with hover tick, 3-axis scrolling gyro oscilloscope plus bidirectional rate bars with gold peak markers, simulated Betaflight PID `ERR / P / I / D` readout, and live combo feed with session score.
+  - **60-Second Replay Integration**: Replay (`V`) records sticks, gyro rates, PID telemetry, freestyle score, and timestamped trick events at 30 Hz so scrubbing anywhere on the 60-second timeline replays frame-accurate stick trails, gyro traces, peaks, PID errors, and trick popups.
+  - Configurable on/off toggle and opacity (`25%` to `100%`) in **Settings -> FX & Audio**.
+- **Clean v4 -> v5 Auto-Migration**:
+  - `whoop_sim_v5_settings` auto-migrates saved `whoop_sim_v4_settings` (plus v3/v2) without touching existing ghosts, custom courses, Flight School progress, controller profiles, or career lap keys.
 
 ## What Is New in v4
 
@@ -114,8 +129,9 @@ No installs, no admin rights, and no build step required.
 | Options (Btn 9) | Pause / Resume |
 | D-pad Up (Btn 12) | Open Settings (`L1`/`R1` switches Settings tabs, D-pad navigates) |
 | D-pad Down (Btn 13) | Open In-Game Track Editor (sticks fly camera, D-pad moves/rotates, Cross adds gate, Circle toggles Move/Rotate, Options tests race) |
+| D-pad Right (Btn 15) | Toggle Betaflight Blackbox Telemetry OSD |
 
-## Keyboard Fallback & v4 Shortcuts
+## Keyboard Fallback & v5 Shortcuts
 
 | Key | Function |
 | --- | --- |
@@ -134,4 +150,5 @@ No installs, no admin rights, and no build step required.
 | `V` | Open / Close 60-second Flight Replay viewer |
 | `F` | Enter / Exit Free-Camera Photo Mode (`Q`/`E` down/up, `H` hide toolbar) |
 | `B` | Open / Close In-Game Track Editor (`WASD/QE` cam, `Arrows` + `R/F` move, `Space` Move/Rotate, `N` add gate, `0` spawn pad, `G` snap to view, `Enter` race) |
+| `K` | Toggle Blackbox Telemetry OSD (works in live flight and Replay) |
 | `L` | Open Career Progression & Medals screen |
