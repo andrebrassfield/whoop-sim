@@ -127,7 +127,7 @@ function buildNeonBando() {
     bounds: { minX: -28, maxX: 28, minY: 0, maxY: 16, minZ: -20, maxZ: 20 },
     openCeiling: false,
     wind: null,
-    medals: { gold: 34000, silver: 44000, bronze: 58000 },
+    medals: { gold: 34500, silver: 44000, bronze: 57500 },
     atmosphere: {
       bg: 0x090c14,
       fogColor: 0x0b0f1b,
@@ -283,7 +283,7 @@ function buildGymWhoop() {
     bounds: { minX: -23, maxX: 23, minY: 0, maxY: 13, minZ: -15, maxZ: 15 },
     openCeiling: false,
     wind: null,
-    medals: { gold: 38000, silver: 49000, bronze: 64000 },
+    medals: { gold: 29000, silver: 37000, bronze: 48500 },
     atmosphere: {
       bg: 0x101520,
       fogColor: 0x121826,
@@ -441,7 +441,7 @@ function buildMoonlitRooftops() {
     openCeiling: true,
     hasSkyline: true,
     wind: { base: [1.7, 0, -0.9], gustAmp: 1.6, gustFreq: 0.45, turbulence: 0.55 },
-    medals: { gold: 46000, silver: 59000, bronze: 76000 },
+    medals: { gold: 37000, silver: 47500, bronze: 61500 },
     altWeather: {
       kind: 'snow',
       label: 'Midnight Snowfall',
@@ -608,7 +608,7 @@ function buildAbandonedFactory() {
     openCeiling: true,
     indoorBounds: { minX: -36, maxX: 12, height: 17.5 },
     wind: { base: [0.65, 0, 0.25], gustAmp: 0.45, gustFreq: 0.32, turbulence: 0.32 },
-    medals: { gold: 43000, silver: 55000, bronze: 72000 },
+    medals: { gold: 35500, silver: 45500, bronze: 59000 },
     altWeather: {
       kind: 'storm',
       label: 'Foundry Storm',
@@ -771,7 +771,7 @@ function buildFloodedQuarry() {
     bounds: { minX: -42, maxX: 42, minY: 0, maxY: 34, minZ: -34, maxZ: 34 },
     openCeiling: true,
     wind: { base: [1.1, 0, 0.6], gustAmp: 1.1, gustFreq: 0.38, turbulence: 0.44 },
-    medals: { gold: 52000, silver: 66000, bronze: 86000 },
+    medals: { gold: 44000, silver: 56500, bronze: 73000 },
     altWeather: {
       kind: 'storm',
       label: 'Quarry Thunderstorm',
@@ -946,7 +946,7 @@ function buildNeonDowntown() {
     openCeiling: true,
     hasSkyline: true,
     wind: { base: [0.9, 0, -0.5], gustAmp: 0.8, gustFreq: 0.5, turbulence: 0.42 },
-    medals: { gold: 48000, silver: 62000, bronze: 80000 },
+    medals: { gold: 44500, silver: 57000, bronze: 74000 },
     altWeather: {
       kind: 'snow',
       label: 'Cyber Blizzard',
@@ -1114,7 +1114,7 @@ function buildRedRockCanyon() {
     bounds: { minX: -48, maxX: 48, minY: 0, maxY: 38, minZ: -38, maxZ: 38 },
     openCeiling: true,
     wind: { base: [1.9, 0, -1.1], gustAmp: 1.8, gustFreq: 0.42, turbulence: 0.55 },
-    medals: { gold: 56000, silver: 72000, bronze: 94000 },
+    medals: { gold: 52000, silver: 66500, bronze: 86500 },
     atmosphere: {
       bg: 0x2a1816,
       fogColor: 0x45251e,

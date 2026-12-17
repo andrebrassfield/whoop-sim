@@ -16,8 +16,17 @@ const TABS = [
   { id: 'flight', label: 'Flight' },
   { id: 'controller', label: 'Controller' },
   { id: 'race', label: 'Race & Ghosts' },
+  { id: 'progress', label: 'Progress' },
   { id: 'fx', label: 'FX & Audio' },
 ];
+
+const CLASS_PIP_LABELS = {
+  whoop: 'W',
+  toothpick: '3"',
+  fiveinch: '5"',
+  seveninch: '7"',
+  cinelifter: 'X8',
+};
 
 export class SettingsUI {
   constructor({
@@ -255,6 +264,8 @@ export class SettingsUI {
         },
       ],
 
+      progress: [],
+
       fx: [
         {
           key: 'audioVolume',
@@ -467,6 +478,8 @@ export class SettingsUI {
       this._renderControllerCustomPanel();
     } else if (tabId === 'race') {
       this._renderRaceCustomPanel();
+    } else if (tabId === 'progress') {
+      this._renderProgressCustomPanel();
     }
   }
 
@@ -1040,6 +1053,122 @@ export class SettingsUI {
     ghostBox.appendChild(statusEl);
 
     this.customEl.appendChild(ghostBox);
+  }
+
+  _renderProgressCustomPanel() {
+    const summary = this.race.getProgressionSummary();
+    const schoolItems = this.school ? this.school.getItems() : [];
+    const schoolDone = this.school ? this.school.getCompletedCount() : 0;
+    const schoolTotal = schoolItems.length || 8;
+    const customTracksTotal = this.courseStore ? this.courseStore.getTotalCustomCourseCount() : 0;
+
+    // 1. Career KPI summary strip
+    const kpiGrid = document.createElement('div');
+    kpiGrid.className = 'progress-kpi-grid';
+    const kpis = [
+      { label: 'Total Laps Flown', value: String(summary.totalLaps), sub: 'All maps & custom tracks' },
+      {
+        label: 'Maps Medaled',
+        value: `${summary.mapsWithMedal} / ${summary.totalMaps}`,
+        sub: `G:${summary.goldMaps}  S:${summary.silverMaps}  B:${summary.bronzeMaps}`,
+      },
+      {
+        label: 'Flight School',
+        value: `${schoolDone} / ${schoolTotal}`,
+        sub: `${Math.round((schoolDone / Math.max(1, schoolTotal)) * 100)}% complete`,
+      },
+      {
+        label: 'Class Medals',
+        value: `${summary.totalClassMedals} / ${summary.maxClassMedals}`,
+        sub: `${customTracksTotal} custom track${customTracksTotal === 1 ? '' : 's'} saved`,
+      },
+    ];
+    for (const k of kpis) {
+      const card = document.createElement('div');
+      card.className = 'kpi-card';
+      card.innerHTML =
+        `<div class="kpi-label">${k.label}</div>` +
+        `<div class="kpi-val">${k.value}</div>` +
+        `<div class="kpi-sub">${k.sub}</div>`;
+      kpiGrid.appendChild(card);
+    }
+    this.customEl.appendChild(kpiGrid);
+
+    // 2. Per-Map Medals Matrix (all 8 maps x 5 drone classes)
+    const mapBox = document.createElement('div');
+    mapBox.className = 'subpanel';
+    const mapTitle = document.createElement('div');
+    mapTitle.className = 'subpanel-title';
+    mapTitle.innerHTML =
+      '<span>Medals Per Map (8 Maps x 5 Classes)</span><span>W / 3&quot; / 5&quot; / 7&quot; / X8</span>';
+    mapBox.appendChild(mapTitle);
+
+    const table = document.createElement('table');
+    table.className = 'lb-table progress-table';
+    table.innerHTML =
+      '<thead><tr><th>Map</th><th>Best</th><th>Lap</th><th>Classes</th><th>Laps</th><th></th></tr></thead>';
+    const tbody = document.createElement('tbody');
+
+    for (const row of summary.perMap) {
+      const m = MAPS[row.mapId];
+      const tr = document.createElement('tr');
+      const customCount = this.courseStore ? this.courseStore.listCourses(row.mapId).length : 0;
+      const medalHtml = row.bestMedal
+        ? `<span class="medal-badge ${row.bestMedal}">${row.bestMedal.toUpperCase()}</span>`
+        : '<span class="progress-none">--</span>';
+      const pipsHtml = DRONE_CLASS_ORDER.map((cid) => {
+        const cm = row.byClass[cid]?.medal || 'none';
+        return `<span class="class-pip ${cm}" title="${DRONE_CLASSES[cid].name}: ${cm.toUpperCase()}">${CLASS_PIP_LABELS[cid] || cid}</span>`;
+      }).join('');
+
+      tr.innerHTML =
+        `<td>${m?.name || row.mapId}${customCount ? ` <span class="progress-custom-tag">+${customCount}C</span>` : ''}</td>` +
+        `<td>${medalHtml}</td>` +
+        `<td>${formatLapTime(row.bestLapMs)}</td>` +
+        `<td><div class="class-pip-row">${pipsHtml}</div></td>` +
+        `<td>${row.laps}</td>` +
+        '<td></td>';
+
+      const flyBtn = document.createElement('button');
+      flyBtn.type = 'button';
+      flyBtn.className = 'setting-action-btn progress-fly-btn';
+      flyBtn.textContent = 'Fly';
+      flyBtn.addEventListener('click', () => {
+        this.audio?.playUiClick(true);
+        this.settings.set('mapId', row.mapId);
+        this.close();
+      });
+      tr.lastElementChild.appendChild(flyBtn);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    mapBox.appendChild(table);
+    this.customEl.appendChild(mapBox);
+
+    // 3. Flight School 8-Milestone Completion Board
+    const schoolBox = document.createElement('div');
+    schoolBox.className = 'subpanel';
+    const pct = Math.round((schoolDone / Math.max(1, schoolTotal)) * 100);
+    schoolBox.innerHTML =
+      `<div class="subpanel-title"><span>Flight School Completion</span><span>${schoolDone}/${schoolTotal} (${pct}%)</span></div>` +
+      `<div class="progress-bar-track"><div class="progress-bar-fill" style="width:${pct}%"></div></div>` +
+      '<div class="progress-school-grid">' +
+      schoolItems
+        .map(
+          (it) =>
+            `<div class="progress-school-item${it.done ? ' done' : ''}">` +
+            `<span>${it.done ? '[x]' : '[ ]'} ${it.label}</span>` +
+            `<span class="school-detail">${it.detail}</span>` +
+            '</div>'
+        )
+        .join('') +
+      '</div>';
+    this.customEl.appendChild(schoolBox);
+
+    if (this.descEl) {
+      this.descEl.textContent =
+        'Earn Gold, Silver, and Bronze medals across all 8 maps and 5 drone classes, finish all 8 Flight School drills, and build custom tracks.';
+    }
   }
 
   updateLivePanels(dt) {

@@ -1,6 +1,6 @@
-# Whoop Sim v3
+# Whoop Sim v4
 
-Local, offline browser FPV and tinywhoop simulator for macOS (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
+Local, offline browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
 ## Friend Quickstart (60 Seconds)
 
@@ -18,27 +18,30 @@ Local, offline browser FPV and tinywhoop simulator for macOS (Chrome, Edge, Safa
 4. Your browser opens straight into **Neon Bando** in FPV with the **75mm Whoop** in **ANGLE** mode. Wiggle a stick or press a button to activate the controller (the top-left chip switches from `Keyboard` to your controller name with a cyan dot).
 5. Push the left stick up past the hover tick (55% for Whoop) and fly through glowing cyan Gate 1.
 
-## What Is New in v3
+## What Is New in v4
 
-- **Six Procedural Maps (18 to 20 Directed Gates + Free-Flight Spawn Each)**:
-  - **Neon Bando** (expanded 2.4x, 18 gates): Freestyle warehouse with mezzanine dive chute, container canyon, central carve spine, spinning wall exhaust fans, swaying neon signs, and a patrolling rafter light-drone.
-  - **Gym Whoop Nationals** (expanded 2.3x, 18 gates): Expanded maple hardwood arena with press-box balcony, suspended dive-through jumbotron cube, rotating LED banner ring, corkscrew tower, and safety netting.
-  - **Moonlit Rooftops** (expanded 2.1x, 18 gates): Twin-tower rooftop circuit linked by a fly-under skybridge, water tower gap, overhanging crane boom, rotating radar dish, wind gusts, sweeping wind streaks, and distant skyline traffic.
-  - **Abandoned Factory** (expanded 2.25x, 18 gates): Expanded indoor-outdoor foundry with molten furnace bay, conveyor tunnel, dual-tier catwalks, clerestory god rays, sliding overhead bridge crane trolley, and outdoor dual-silo gantry yard.
-  - **Flooded Quarry** (new, 20 gates): Misty twilight canyon with shimmering emerald water, terraced limestone cliffs, carved rock arch cave tunnel, crusher tower dive line, suspension bridge, sweeping quarry crane jib, and drifting mist banks.
-  - **Neon Downtown** (new, 20 gates): Rain-soaked cyberpunk night street run with wet asphalt reflections, moving elevated monorail train, ambient hover-traffic, glowing neon alley shortcuts, pedestrian skybridges, swaying signs, and falling rain streaks.
-- **Racing, Medals, Leaderboards, and Friend Ghosts**:
-  - **Top-5 Local Leaderboard** and **Bronze / Silver / Gold Medals** per map and drone class, scaled fairly for 75mm Whoop, 3-Inch Toothpick, and 5-Inch Freestyle.
-  - **Friend Ghost Share Codes**: Export your best lap as a compact offline text code (`WS3G1:...`) under **Settings -> Race & Ghosts**, paste a friend's code from another Mac, and race your Personal Best (cyan) and your Friend Ghost (magenta) side by side.
-- **8-Milestone Flight School**: Keeps all 4 v2 milestones (Hover 10s, 5 gates in Angle, First full lap, First lap in Acro) and adds First Power Loop, First Split-S, 15s fast Acro line, and Earn a Bronze+ medal.
-- **Universal Controller Support & DJI Friend Pass**: Interactive **Bind Sticks Wizard** persisting per-device profiles in `localStorage`, built-in **DJI FPV RC 2** Mode 2 non-centering throttle preset, live **Controller Debug Panel** (raw axes and buttons), and a local Chrome/Edge **WebHID fallback** (`0x2ca3`).
-- **Game Feel & Polish**:
-  - **Crash FX**: Damped camera shake, analog FPV static burst, motor stutter + impact thud, and automatic respawn at the **last passed gate** during an active lap.
-  - **Gate Pass FX**: Expanding neon ring pulse, bandpass noise whoosh, and subtle green/red split flash.
-  - **60-Second Flight Replay Viewer (`V`)**: Zero-allocation 30 Hz ring buffer with scrub bar, speed toggle (`0.25x` to `2x`), and FPV/Chase/Orbit camera switching.
-  - **Photo Mode (`F`)**: Freeze-frame free-fly camera (`WASD/QE`, drag look, scroll FOV, `H` hide UI, Save PNG).
-  - **Cosmetic Battery Sag & Distance Static**: Toggleable 1S/4S/6S LiPo voltage sag and distance analog snow + link quality (`LQ %`) on the HUD.
-  - **Per-Map Procedural Ambience** and **Menu Idle Cinematic Orbit** behind Pause and Settings.
+- **No-Cache Local Server & Immediate Map Switching**:
+  - Bundled stdlib-only `serve.py` (wired into `./play.sh`) and Windows `serve.ps1` send `Cache-Control: no-store` on every response so browser tabs never stick on stale modules.
+  - Cycling maps in Settings applies immediately with a visible loading badge, live top-down tactical map schematic preview, and instant 3D backdrop orbit update.
+- **In-Game Track Editor (`B` or DualSense D-pad Down)**:
+  - Available on all 8 maps: place, move, rotate (yaw + dive/climb pitch), flip, snap-to-view, and delete gates, plus a Spawn Pad picker.
+  - Save multiple custom courses per map in `localStorage`, race them through the full timer, split-delta, PB + Friend ghost, and auto-scaled Gold/Silver/Bronze medal pipeline, and share tracks offline via checksummed `WS4C1:...` copy-paste codes.
+  - Full controller (sticks, L2/R2, L1/R1, D-pad, Circle/Cross/Triangle/Square) and keyboard/mouse navigation.
+- **Eight Procedural Maps (18 to 20 Directed Gates + Free-Flight Spawn Each) & Outdoor Alternate Weather**:
+  - **Neon Bando** (18 gates): Freestyle warehouse with mezzanine dive chute, container canyon, central carve spine, spinning wall exhaust fans, swaying neon signs, and a patrolling rafter light-drone.
+  - **Gym Whoop Nationals** (18 gates): Maple hardwood arena with press-box balcony, suspended dive-through jumbotron cube, rotating LED banner ring, corkscrew tower, and safety netting.
+  - **Moonlit Rooftops** (18 gates, Outdoor: Clear / Midnight Snowfall): Twin-tower rooftop circuit linked by a fly-under skybridge, water tower gap, overhanging crane boom, rotating radar dish, wind gusts, and distant skyline traffic.
+  - **Abandoned Factory** (18 gates, Outdoor yard: Dusk / Foundry Storm): Indoor-outdoor foundry with molten furnace bay, conveyor tunnel, dual-tier catwalks, clerestory god rays, sliding overhead bridge crane trolley, and dual-silo gantry yard.
+  - **Flooded Quarry** (20 gates, Outdoor: Misty / Quarry Thunderstorm): Twilight canyon with shimmering emerald water, terraced limestone cliffs, rock arch cave tunnel, crusher tower dive line, suspension bridge, and quarry crane jib.
+  - **Neon Downtown** (20 gates, Outdoor: Rain / Cyber Blizzard): Cyberpunk street run with wet asphalt reflections, moving elevated monorail train, hover-traffic, neon alleys, and skybridges.
+  - **Red Rock Canyon** (new, 20 gates, Outdoor: Sunset / Canyon Storm): Golden-hour desert sandstone canyon with terraced cliff walls, natural rock arch fly-through, watchtower mesa dive, suspended timber footbridge, hoodoo slalom spires, and soaring canyon birds.
+  - **Subway Station** (new, 18 gates, Dense Interior): Underground transit hub with central boarding island, tiled slalom columns, dual-level mezzanine concourse, overhead transfer skywalk, stalled subway car, and moving express commuter train.
+- **Five Drone Classes & Deeper Flight Feel**:
+  - **75mm Whoop** (1S), **3-Inch Toothpick** (4S), **5-Inch Freestyle** (6S), **7-Inch Long Range** (new, low-drag 6S Li-Ion cruiser with GPS mast), and **X8 CineLifter** (new, heavy coaxial 8-prop cinema rig with locked 108 deg lens and deep rotor thrum).
+  - Near-structure aerodynamic propwash & wall turbulence, subtle ground-effect cushion, toggleable per-map wind gust profiles, per-class throttle punch response with visceral motor audio pop, optional brushless motor response lag (`Off / Subtle / Realistic`), and authentic **Betaflight Default (70/670)** Actual Rates preset.
+- **Retuned Medals, Career Progression (`L`), & Visual Polish**:
+  - Geometry-calibrated Bronze / Silver / Gold medal times across all 8 maps and 5 drone classes, plus a **Progress** screen tracking per-map medals across every class, 8-milestone Flight School completion, custom tracks, and total laps flown.
+  - Dynamic **gate proximity glow**, pooled 3D **crash debris & spark bursts**, storm **lightning flashes + thunder rumble**, **Friend Ghost Share Codes** (`WS3G1:...`), **60-Second Replay Viewer (`V`)**, and **Photo Mode (`F`)**.
 
 ## DJI FPV Remote Controller Setup (macOS)
 
@@ -77,8 +80,9 @@ Local, offline browser FPV and tinywhoop simulator for macOS (Chrome, Edge, Safa
 | Touchpad Click (Btn 17) or Share/Create (Btn 8) | Cycle camera: FPV, Chase, Orbit |
 | Options (Btn 9) | Pause / Resume |
 | D-pad Up (Btn 12) | Open Settings (`L1`/`R1` switches Settings tabs, D-pad navigates) |
+| D-pad Down (Btn 13) | Open In-Game Track Editor (sticks fly camera, D-pad moves/rotates, Cross adds gate, Circle toggles Move/Rotate, Options tests race) |
 
-## Keyboard Fallback & v3 Shortcuts
+## Keyboard Fallback & v4 Shortcuts
 
 | Key | Function |
 | --- | --- |
@@ -96,3 +100,5 @@ Local, offline browser FPV and tinywhoop simulator for macOS (Chrome, Edge, Safa
 | `M` | Mute / Unmute audio |
 | `V` | Open / Close 60-second Flight Replay viewer |
 | `F` | Enter / Exit Free-Camera Photo Mode (`Q`/`E` down/up, `H` hide toolbar) |
+| `B` | Open / Close In-Game Track Editor (`WASD/QE` cam, `Arrows` + `R/F` move, `Space` Move/Rotate, `N` add gate, `0` spawn pad, `G` snap to view, `Enter` race) |
+| `L` | Open Career Progression & Medals screen |
