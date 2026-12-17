@@ -1625,3 +1625,98 @@ body {
 .progress-kpi-grid.five-col {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
+
+/* Betaflight-style Blackbox Telemetry OSD */
+#hud.hud-osd-active .sticks {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#hud-osd-btn.osd-off,
+#btn-replay-osd.osd-off {
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.blackbox-osd {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  width: min(776px, calc(100vw - 28px));
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(9, 13, 21, 0.86);
+  border: 1px solid rgba(46, 230, 197, 0.36);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.blackbox-osd[hidden] {
+  display: none;
+}
+
+.blackbox-osd.replay-mode {
+  bottom: 70px;
+  border-color: rgba(245, 158, 66, 0.52);
+  z-index: 19;
+}
+
+.bb-top-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bb-badge {
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  background: rgba(46, 230, 197, 0.14);
+  border: 1px solid rgba(46, 230, 197, 0.42);
+}
+
+.bb-badge.replay {
+  color: var(--amber);
+  background: rgba(245, 158, 66, 0.16);
+  border-color: rgba(245, 158, 66, 0.48);
+}
+
+.bb-stat {
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.bb-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 760 / 112;
+  border-radius: 4px;
+}
+
+.bb-combo-strip {
+  padding: 2px 4px 0;
+  border-top: 1px solid rgba(164, 184, 212, 0.14);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

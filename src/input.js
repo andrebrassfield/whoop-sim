@@ -132,6 +132,7 @@ export class InputManager {
       togglePhotoHud: false,
       toggleEditor: false,
       openProgress: false,
+      toggleBlackboxOsd: false,
     };
 
     this.pendingEditor = {
@@ -567,6 +568,7 @@ export class InputManager {
       else if (code === 'KeyF') this.pendingActions.togglePhoto = true;
       else if (code === 'KeyB') this.pendingActions.toggleEditor = true;
       else if (code === 'KeyL') this.pendingActions.openProgress = true;
+      else if (code === 'KeyK') this.pendingActions.toggleBlackboxOsd = true;
     }
 
     this.keys.add(code);
@@ -822,6 +824,9 @@ export class InputManager {
           }
           if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_DOWN)) {
             actions.toggleEditor = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_RIGHT)) {
+            actions.toggleBlackboxOsd = true;
           }
         }
       }

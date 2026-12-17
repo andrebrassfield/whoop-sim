@@ -345,6 +345,22 @@ export class SettingsUI {
           desc: () => 'Screen shake, FPV static burst, and motor stutter on impacts and crashes.',
         },
         {
+          key: 'blackboxOsdEnabled',
+          label: 'Blackbox OSD (Key: K)',
+          type: 'bool',
+          desc: () => 'Toggle Betaflight-style stick trace, gyro rates, PID readout, throttle bar, and combo feed (shortcut: K or D-pad Right).',
+        },
+        {
+          key: 'blackboxOsdOpacity',
+          label: 'Blackbox OSD Opacity',
+          type: 'number',
+          min: 0.25,
+          max: 1.0,
+          step: 0.05,
+          format: (v) => `${Math.round(v * 100)}%`,
+          desc: () => 'Adjust Blackbox OSD overlay opacity during live flight and 60-second Replay playback (toggle: K).',
+        },
+        {
           key: 'showSchool',
           label: 'Flight School Card',
           type: 'bool',

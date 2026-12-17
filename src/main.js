@@ -21,6 +21,7 @@ import { ReplayManager } from './replay.js';
 import { CameraRig } from './camera.js';
 import { AudioEngine } from './audio.js';
 import { HudController } from './hud.js';
+import { BlackboxOsd } from './blackbox_osd.js';
 import { SettingsUI } from './settings_ui.js';
 import { TrackEditor } from './editor.js';
 
@@ -54,6 +55,7 @@ const school = new FlightSchool(tricks);
 const replay = new ReplayManager();
 const cameraRig = new CameraRig(renderer.domElement);
 const hud = new HudController();
+const blackboxOsd = new BlackboxOsd();
 
 const input = new InputManager({
   onFirstGesture: () => {
@@ -176,6 +178,7 @@ function loadMapSync(activeMap, droneId) {
   ghost.setContext(activeMap.id, droneId, activeCourse.courseId);
   tricks.setContext(activeMap.id, droneId, settings.get('spawnMode'));
   replay.clear();
+  blackboxOsd.clearLiveHistory();
   input.resetKeyboardThrottle();
   world.updateGateHighlights(race.nextGateIndex, 0);
   const wLabel =
@@ -299,6 +302,7 @@ function applyDroneImmediate(droneId) {
   ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
   tricks.setContext(activeMap.id, vals.droneId, vals.spawnMode);
   replay.clear();
+  blackboxOsd.clearLiveHistory();
   input.resetKeyboardThrottle();
   syncHudAndRenderNow();
   if (settingsUI?.open) settingsUI.render();
@@ -325,6 +329,7 @@ function applyCourseForCurrentMap(courseId, { startRace = false } = {}) {
   ghost.setContext(activeMap.id, droneId, activeCourse.courseId);
   tricks.setContext(activeMap.id, droneId, settings.get('spawnMode'));
   replay.clear();
+  blackboxOsd.clearLiveHistory();
   input.resetKeyboardThrottle();
   world.updateGateHighlights(race.nextGateIndex, 0);
   if (startRace) {
@@ -412,6 +417,7 @@ function applyAllSettings(changedKeys = null) {
     ghost.setContext(activeMap.id, vals.droneId, activeCourse.courseId);
     tricks.setContext(activeMap.id, vals.droneId, vals.spawnMode);
     replay.clear();
+    blackboxOsd.clearLiveHistory();
     input.resetKeyboardThrottle();
     syncHudAndRenderNow();
   }
@@ -523,11 +529,13 @@ world.updateGateHighlights(race.nextGateIndex, 0);
 function handleResetPad() {
   physics.resetToPad();
   input.resetKeyboardThrottle();
+  blackboxOsd.clearLiveHistory();
 }
 
 function handleRestartCourse() {
   physics.resetToPad();
   input.resetKeyboardThrottle();
+  blackboxOsd.clearLiveHistory();
   race.restartCourse(true);
   ghost.stopRecording();
   tricks.startNewSession(
@@ -535,6 +543,14 @@ function handleRestartCourse() {
     settings.get('droneId'),
     settings.get('spawnMode')
   );
+}
+
+function toggleBlackboxOsd() {
+  const next = !settings.get('blackboxOsdEnabled');
+  settings.set('blackboxOsdEnabled', next);
+  if (!replay.active) {
+    race.notifyBanner(next ? 'Blackbox OSD ON (K)' : 'Blackbox OSD OFF (K)', 1.1);
+  }
 }
 
 function toggleReplayMode() {
@@ -656,6 +672,10 @@ document.getElementById('hud-freestyle-btn')?.addEventListener('click', () => {
   settingsUI.setTabById('freestyle');
   input.setMenuActive(true);
 });
+document.getElementById('hud-osd-btn')?.addEventListener('click', () => {
+  audio.playUiClick();
+  toggleBlackboxOsd();
+});
 document.getElementById('hud-audio-btn')?.addEventListener('click', () => {
   const enabled = audio.toggleMute();
   settings.set('audioMuted', !enabled);
@@ -745,6 +765,10 @@ document.getElementById('btn-replay-cam')?.addEventListener('click', () => {
   audio.playUiClick();
   replay.cycleCamera();
 });
+document.getElementById('btn-replay-osd')?.addEventListener('click', () => {
+  audio.playUiClick();
+  toggleBlackboxOsd();
+});
 document.getElementById('btn-replay-exit')?.addEventListener('click', () => {
   audio.playUiClick(true);
   toggleReplayMode();
@@ -787,7 +811,13 @@ window.__WHOOP_SIM_STATE = () => ({
   schoolDone: school.getCompletedCount(),
   schoolTotal: school.getItems().length,
   freestyle: tricks.getSnapshot(),
+  blackboxOsdEnabled: settings.get('blackboxOsdEnabled'),
+  blackboxOsdOpacity: settings.get('blackboxOsdOpacity'),
+  blackboxTelemetry: { ...blackboxOsd.lastTelemetry },
   replayFrames: replay.count,
+  replayActive: replay.active,
+  replayDuration: replay.duration,
+  replayPlayTime: replay.playTime,
   photoMode,
   editorActive: Boolean(editor?.active),
   batteryV: physics.batteryTotalV,
@@ -909,6 +939,10 @@ function animate(now) {
 
   if (actions.toggleReplay && !photoMode) {
     toggleReplayMode();
+  }
+
+  if (actions.toggleBlackboxOsd && !photoMode && !editor.active) {
+    toggleBlackboxOsd();
   }
 
   if (!photoMode && !replay.active && !editor.active) {
@@ -1061,6 +1095,7 @@ function animate(now) {
         const trickStep = tricks.step(stepDt, physics);
         if (trickStep.trickFired && trickStep.trickEvent) {
           const ev = trickStep.trickEvent;
+          replay.recordTrickEvent(ev);
           audio.playTrickChime(
             ev.comboCount,
             ev.trickId === 'matty_flip' || ev.trickId === 'trippy_spin'
@@ -1080,7 +1115,7 @@ function animate(now) {
       maxSubsteps -= 1;
     }
 
-    replay.record(frameDt, physics);
+    replay.record(frameDt, physics, control, tricks);
     ghost.updatePlayback(race.lapRunning, race.currentLapMs, world.ghost?.group, world.friendGhost?.group);
     const atmEv = world.updateAtmosphere(frameDt);
     if (atmEv?.lightningTriggered) audio.playThunderRumble();
@@ -1119,6 +1154,19 @@ function animate(now) {
     editorActive: editor.active,
     activeCourseName: activeCourse?.name || 'Official Course',
     audioMuted: audio.muted,
+  });
+
+  blackboxOsd.update({
+    dt: frameDt,
+    settings: settings.values,
+    inputState: control,
+    physics,
+    tricks,
+    replay,
+    paused,
+    settingsOpen: settingsUI.open,
+    photoMode,
+    editorActive: editor.active,
   });
 
   renderer.render(scene, cameraRig.camera);

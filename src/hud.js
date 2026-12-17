@@ -26,6 +26,7 @@ export class HudController {
     this.elDrone = document.getElementById('hud-drone');
     this.elSchoolBtn = document.getElementById('hud-school-btn');
     this.elFreestyleBtn = document.getElementById('hud-freestyle-btn');
+    this.elOsdBtn = document.getElementById('hud-osd-btn');
     this.elAudioBtn = document.getElementById('hud-audio-btn');
 
     this.elFreestyleFeed = document.getElementById('freestyle-feed');
@@ -67,6 +68,7 @@ export class HudController {
     this.elReplayTime = document.getElementById('replay-time');
     this.elReplaySpeed = document.getElementById('btn-replay-speed');
     this.elReplayCam = document.getElementById('btn-replay-cam');
+    this.elReplayOsd = document.getElementById('btn-replay-osd');
 
     this.elPhotoOverlay = document.getElementById('photo-overlay');
     this.elPhotoToolbar = document.getElementById('photo-toolbar');
@@ -91,6 +93,7 @@ export class HudController {
     this._lastGhostSig = '';
     this._lastFsBtnSig = '';
     this._lastFsFeedSig = '';
+    this._lastOsdSig = '';
   }
 
   triggerStaticBurst(amount = 0.85) {
@@ -160,6 +163,19 @@ export class HudController {
       this._lastFsBtnSig = `${lbl}|0`;
       this.elFreestyleBtn.textContent = lbl;
       this.elFreestyleBtn.classList.remove('combo-hot');
+    }
+    const osdOn = settings.blackboxOsdEnabled !== false;
+    this._lastOsdSig = osdOn ? 'ON' : 'OFF';
+    if (this.elOsdBtn) {
+      this.elOsdBtn.textContent = osdOn ? 'OSD ON' : 'OSD OFF';
+      this.elOsdBtn.classList.toggle('osd-off', !osdOn);
+    }
+    if (this.elReplayOsd) {
+      this.elReplayOsd.textContent = osdOn ? 'OSD ON' : 'OSD OFF';
+      this.elReplayOsd.classList.toggle('osd-off', !osdOn);
+    }
+    if (this.elHud) {
+      this.elHud.classList.toggle('hud-osd-active', osdOn);
     }
   }
 
@@ -233,6 +249,23 @@ export class HudController {
       if (this.elPause) this.elPause.hidden = true;
       this._drawStaticOverlay(dt, 0);
       return;
+    }
+
+    const osdOn = settings?.blackboxOsdEnabled !== false;
+    const osdSig = osdOn ? 'ON' : 'OFF';
+    if (osdSig !== this._lastOsdSig) {
+      this._lastOsdSig = osdSig;
+      if (this.elOsdBtn) {
+        this.elOsdBtn.textContent = osdOn ? 'OSD ON' : 'OSD OFF';
+        this.elOsdBtn.classList.toggle('osd-off', !osdOn);
+      }
+      if (this.elReplayOsd) {
+        this.elReplayOsd.textContent = osdOn ? 'OSD ON' : 'OSD OFF';
+        this.elReplayOsd.classList.toggle('osd-off', !osdOn);
+      }
+      if (this.elHud) {
+        this.elHud.classList.toggle('hud-osd-active', osdOn);
+      }
     }
 
     // Replay bar updates

@@ -56,6 +56,9 @@
           <button id="hud-freestyle-btn" class="chip chip-btn" type="button" title="Open Freestyle Scoreboard &amp; Trick Bag">
             FS 0
           </button>
+          <button id="hud-osd-btn" class="chip chip-btn chip-accent" type="button" title="Toggle Blackbox Telemetry OSD (K or D-pad Right)">
+            OSD ON
+          </button>
           <button id="hud-replay-btn" class="chip chip-btn" type="button" title="Flight Replay Viewer (V)">
             REPLAY
           </button>
@@ -144,10 +147,23 @@
       </div>
 
       <div class="hint-chip">
-        Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | Editor: B | Progress: L | Replay: V | Photo: F | Audio: M
+        Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | OSD: K | Editor: B | Progress: L | Replay: V | Photo: F | Audio: M
       </div>
     </div>
   </div>
+
+  <!-- Betaflight-Style Blackbox Telemetry OSD (Live Flight & Replay Synced) -->
+  <section id="blackbox-osd" class="blackbox-osd" aria-label="Blackbox telemetry OSD" hidden>
+    <div class="bb-top-strip">
+      <span id="bb-mode-badge" class="bb-badge">BLACKBOX LIVE</span>
+      <span id="bb-thr-readout" class="bb-stat">THR 0%</span>
+      <span id="bb-sticks-readout" class="bb-stat">L(0%,+0.00) R(+0.00,+0.00)</span>
+      <span id="bb-gyro-readout" class="bb-stat">GYRO R:0(pk 0) P:0(pk 0) Y:0(pk 0) deg/s</span>
+      <span id="bb-pid-readout" class="bb-stat">PID ERR R:0 P:0 Y:0</span>
+    </div>
+    <canvas id="blackbox-osd-canvas" class="bb-canvas" width="760" height="112" aria-label="Betaflight stick trace, gyro rate, and PID telemetry"></canvas>
+    <div id="bb-combo-strip" class="bb-combo-strip">SCORE 0 | CHAIN 0 (1.0x)</div>
+  </section>
 
   <!-- Flight Replay Scrub Bar -->
   <div id="replay-overlay" hidden>
@@ -159,6 +175,7 @@
       <span id="replay-time" class="replay-time">00.0s / 00.0s</span>
       <button id="btn-replay-speed" class="chip chip-btn" type="button">1.0x</button>
       <button id="btn-replay-cam" class="chip chip-btn" type="button">CHASE</button>
+      <button id="btn-replay-osd" class="chip chip-btn chip-accent" type="button" title="Toggle Blackbox OSD (K)">OSD ON</button>
       <button id="btn-replay-exit" class="chip chip-btn" type="button">Exit (V)</button>
     </div>
   </div>
@@ -245,6 +262,7 @@
         <div><strong>Touchpad or Share / C</strong></div><div>Cycle FPV / Chase / Orbit</div>
         <div><strong>D-pad Up / O or Tab</strong></div><div>Settings, DJI Controller, Ghosts</div>
         <div><strong>D-pad Down / B</strong></div><div>In-Game Track Editor</div>
+        <div><strong>D-pad Right / K</strong></div><div>Toggle Blackbox Telemetry OSD</div>
         <div><strong>L / V / F</strong></div><div>Progression / Replay / Photo Mode</div>
         <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
         <div><strong>M / G</strong></div><div>Mute audio / Toggle School</div>

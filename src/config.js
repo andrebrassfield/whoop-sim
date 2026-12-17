@@ -501,4 +501,6 @@ export const DEFAULT_SETTINGS = {
   hudBatterySag: true,
   hudDistanceStatic: true,
   crashFxEnabled: true,
+  blackboxOsdEnabled: true,
+  blackboxOsdOpacity: 0.85,
 };

@@ -110,6 +110,12 @@ export class SettingsManager {
         out.hudDistanceStatic = parsed.hudDistanceStatic;
       }
       if (typeof parsed.crashFxEnabled === 'boolean') out.crashFxEnabled = parsed.crashFxEnabled;
+      if (typeof parsed.blackboxOsdEnabled === 'boolean') {
+        out.blackboxOsdEnabled = parsed.blackboxOsdEnabled;
+      }
+      if (Number.isFinite(parsed.blackboxOsdOpacity)) {
+        out.blackboxOsdOpacity = clamp(Math.round(parsed.blackboxOsdOpacity * 100) / 100, 0.25, 1.0);
+      }
     } catch {
       // Ignore storage errors
     }
