@@ -1039,3 +1039,111 @@ export function createDesertAirfieldTexture() {
   tex.anisotropy = 4;
   return tex;
 }
+
+export function createArcticOceanTexture(repeatX = 18, repeatY = 16) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#0c2134';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 7713;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 650; i += 1) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 10 + rand() * 34;
+    ctx.fillStyle = rand() > 0.3 ? 'rgba(92, 168, 224, 0.14)' : 'rgba(220, 240, 255, 0.11)';
+    ctx.fillRect(x, y, len, 1.5 + rand() * 2.5);
+  }
+
+  for (let i = 0; i < 18; i += 1) {
+    ctx.fillStyle = 'rgba(216, 236, 252, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(
+      rand() * size,
+      rand() * size,
+      8 + rand() * 20,
+      4 + rand() * 12,
+      rand() * Math.PI,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  return tex;
+}
+
+export function createCarrierDeckTexture() {
+  const w = 1024;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  // Non-skid dark steel flight deck
+  ctx.fillStyle = '#252b34';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle steel deck plates
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+
+  // Edge safety lines
+  ctx.fillStyle = '#f5b842';
+  ctx.fillRect(8, 12, w - 16, 4);
+  ctx.fillRect(8, h - 16, w - 16, 4);
+
+  // Angled landing corridor dashed stripes (bow left, stern right)
+  ctx.save();
+  ctx.translate(w * 0.52, h * 0.54);
+  ctx.rotate(-0.14);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(-340, -34, 680, 4);
+  ctx.fillRect(-340, 34, 680, 4);
+  ctx.fillStyle = '#f5b842';
+  for (let x = -320; x < 320; x += 36) {
+    ctx.fillRect(x, -2, 20, 4);
+  }
+  ctx.restore();
+
+  // Twin bow catapult launch tracks
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(72, 64, 240, 4);
+  ctx.fillRect(72, 108, 240, 4);
+  ctx.fillStyle = '#ff4d4d';
+  ctx.fillRect(300, 58, 14, 16);
+  ctx.fillRect(300, 102, 14, 16);
+
+  // Bold "78" hull number near bow
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 54px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('78', 78, 168);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

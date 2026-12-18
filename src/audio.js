@@ -16,6 +16,7 @@ const AMBIENCE_PROFILES = {
   canyon: { noiseFreq: 520, noiseQ: 1.9, noiseGain: 0.034, droneHz: 84, droneGain: 0.008, wave: 'sine' },
   subway: { noiseFreq: 115, noiseQ: 1.1, noiseGain: 0.03, droneHz: 55, droneGain: 0.024, wave: 'sawtooth' },
   desert: { noiseFreq: 460, noiseQ: 1.6, noiseGain: 0.032, droneHz: 68, droneGain: 0.009, wave: 'sine' },
+  arctic: { noiseFreq: 480, noiseQ: 1.5, noiseGain: 0.036, droneHz: 58, droneGain: 0.01, wave: 'sine' },
 };
 
 export class AudioEngine {
@@ -38,6 +39,9 @@ export class AudioEngine {
     this.remoteOsc = null;
     this.remoteFilter = null;
     this.remoteGain = null;
+    this.combatToneOsc = null;
+    this.combatToneGain = null;
+    this.combatWarnPhase = 0;
     this.noiseBuffer = null;
 
     this.muted = false;
@@ -183,6 +187,15 @@ export class AudioEngine {
       ambDroneLp.connect(this.ambDroneGain);
       this.ambDroneGain.connect(this.masterGain);
       this.ambDroneOsc.start();
+
+      // Sidewinder lock growl / missile warning tone
+      this.combatToneOsc = this.ctx.createOscillator();
+      this.combatToneOsc.type = 'triangle';
+      this.combatToneGain = this.ctx.createGain();
+      this.combatToneGain.gain.value = 0;
+      this.combatToneOsc.connect(this.combatToneGain);
+      this.combatToneGain.connect(this.masterGain);
+      this.combatToneOsc.start();
 
       // Lightweight single-peer proximity rotor hum (gain 0 when solo or > 8m)
       this.remoteOsc = this.ctx.createOscillator();
@@ -503,11 +516,12 @@ export class AudioEngine {
     const scale = isRemote ? Math.max(0.06, 1 - distMeters / 85) * 0.45 : 1.0;
     const now = this.ctx.currentTime;
 
+    const isGau8 = style === 'gau8';
     const isVulcan = style === 'vulcan';
     const isMinigun = style === 'minigun';
-    const oscStartHz = isVulcan ? 240 : isMinigun ? 195 : 165;
-    const oscEndHz = isVulcan ? 64 : isMinigun ? 52 : 42;
-    const dur = isVulcan ? 0.048 : isMinigun ? 0.058 : 0.075;
+    const oscStartHz = isGau8 ? 112 : isVulcan ? 240 : isMinigun ? 195 : 165;
+    const oscEndHz = isGau8 ? 36 : isVulcan ? 64 : isMinigun ? 52 : 42;
+    const dur = isGau8 ? 0.056 : isVulcan ? 0.048 : isMinigun ? 0.058 : 0.075;
 
     const thump = this.ctx.createOscillator();
     const tg = this.ctx.createGain();
@@ -515,7 +529,7 @@ export class AudioEngine {
     thump.frequency.setValueAtTime(oscStartHz, now);
     thump.frequency.exponentialRampToValueAtTime(oscEndHz, now + dur);
     tg.gain.setValueAtTime(0.0005, now);
-    tg.gain.linearRampToValueAtTime((isVulcan ? 0.095 : 0.11) * scale, now + 0.004);
+    tg.gain.linearRampToValueAtTime((isGau8 ? 0.13 : isVulcan ? 0.095 : 0.11) * scale, now + 0.004);
     tg.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.008);
     thump.connect(tg);
     tg.connect(this.masterGain);
@@ -527,11 +541,11 @@ export class AudioEngine {
       src.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(isRemote ? 720 : isVulcan ? 1350 : 940, now);
-      bp.Q.value = isVulcan ? 0.9 : 1.05;
+      bp.frequency.setValueAtTime(isRemote ? 720 : isGau8 ? 520 : isVulcan ? 1350 : 940, now);
+      bp.Q.value = isGau8 ? 0.75 : isVulcan ? 0.9 : 1.05;
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.0005, now);
-      ng.gain.linearRampToValueAtTime(0.12 * scale, now + 0.003);
+      ng.gain.linearRampToValueAtTime((isGau8 ? 0.14 : 0.12) * scale, now + 0.003);
       ng.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.01);
       src.connect(bp);
       bp.connect(ng);
@@ -541,7 +555,124 @@ export class AudioEngine {
     }
 
     if (!isRemote) {
-      this.playTone(isVulcan ? 2250 : 1850, 0.015, 0.02, 'square', 0.014);
+      this.playTone(isGau8 ? 1450 : isVulcan ? 2250 : 1850, 0.015, 0.02, 'square', 0.014);
+    }
+  }
+
+  playMissileLaunch() {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(640, now);
+      bp.frequency.exponentialRampToValueAtTime(1950, now + 0.34);
+      bp.Q.value = 0.85;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.4);
+    }
+    this.playTone(420, 0.12, 0.04, 'sawtooth', 0);
+  }
+
+  playRocketSalvo() {
+    this.playMissileLaunch();
+    this.playTone(280, 0.09, 0.045, 'sawtooth', 0.07);
+  }
+
+  playFlarePop() {
+    this.playTone(760, 0.045, 0.04, 'triangle', 0);
+    this.playTone(1120, 0.04, 0.032, 'sine', 0.03);
+  }
+
+  playExplosion(intensity = 1.0) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const amp = Math.max(0.25, Math.min(1.2, intensity));
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(98 * amp, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.48);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.2 * amp, now + 0.02);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    sub.connect(sg);
+    sg.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.58);
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(920, now);
+      lp.frequency.exponentialRampToValueAtTime(140, now + 0.55);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.18 * amp, now + 0.02);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.62);
+    }
+  }
+
+  playDopplerFlyby(intensity = 0.7) {
+    if (!this.initialized || !this.ctx || !this.noiseBuffer || this.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const amp = Math.max(0.2, Math.min(1, intensity));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1550, now);
+    bp.frequency.exponentialRampToValueAtTime(220, now + 0.36);
+    bp.Q.value = 1.4;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(0.11 * amp, now + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.4);
+  }
+
+  updateCombatTones({ active = false, lockProgress = 0, locked = false, missileIncoming = false, dt = 0.016 }) {
+    if (!this.initialized || !this.ctx || !this.combatToneGain) return;
+    const now = this.ctx.currentTime;
+    if (!active || this.muted || this.ctx.state !== 'running') {
+      this.combatToneGain.gain.setTargetAtTime(0, now, 0.04);
+      return;
+    }
+    this.combatWarnPhase += dt * 14;
+    if (missileIncoming) {
+      const pulse = Math.sin(this.combatWarnPhase) > 0 ? 0.045 : 0.006;
+      const hz = Math.sin(this.combatWarnPhase) > 0 ? 1240 : 880;
+      this.combatToneOsc.frequency.setTargetAtTime(hz, now, 0.015);
+      this.combatToneGain.gain.setTargetAtTime(pulse, now, 0.015);
+    } else if (locked) {
+      this.combatToneOsc.frequency.setTargetAtTime(1480, now, 0.02);
+      this.combatToneGain.gain.setTargetAtTime(0.032, now, 0.02);
+    } else if (lockProgress > 0.05) {
+      const growl = 420 + lockProgress * 460 + Math.sin(this.combatWarnPhase * 0.8) * 35;
+      this.combatToneOsc.frequency.setTargetAtTime(growl, now, 0.025);
+      this.combatToneGain.gain.setTargetAtTime(0.018, now, 0.025);
+    } else {
+      this.combatToneGain.gain.setTargetAtTime(0, now, 0.04);
     }
   }
 

@@ -14,6 +14,8 @@ export class LobbyUI {
     onHostRoomUpdate,
     onStartRace,
     onStartDogfight,
+    onSoloSkirmish,
+    onStopSoloSkirmish,
     onSelectAircraft,
     onFreeFly,
     onProfileChange,
@@ -26,6 +28,8 @@ export class LobbyUI {
     this.onHostRoomUpdate = onHostRoomUpdate;
     this.onStartRace = onStartRace;
     this.onStartDogfight = onStartDogfight;
+    this.onSoloSkirmish = onSoloSkirmish;
+    this.onStopSoloSkirmish = onStopSoloSkirmish;
     this.onSelectAircraft = onSelectAircraft;
     this.onFreeFly = onFreeFly;
     this.onProfileChange = onProfileChange;
@@ -65,13 +69,19 @@ export class LobbyUI {
     this.selCourse = document.getElementById('lobby-course-select');
     this.selWeather = document.getElementById('lobby-weather-select');
     this.selMode = document.getElementById('lobby-mode-select');
+    this.selSubMode = document.getElementById('lobby-submode-select');
     this.selLoadout = document.getElementById('lobby-loadout-select');
+    this.selBots = document.getElementById('lobby-bots-select');
+    this.selSkill = document.getElementById('lobby-skill-select');
     this.selLaps = document.getElementById('lobby-laps-select');
     this.selClassRule = document.getElementById('lobby-class-rule-select');
     this.aircraftRow = document.getElementById('lobby-aircraft-row');
 
     this.btnIronMesaDogfight = document.getElementById('btn-lobby-iron-mesa-df');
+    this.btnCarrierFjordDogfight = document.getElementById('btn-lobby-carrier-fjord-df');
     this.btnStartDogfight = document.getElementById('btn-lobby-start-dogfight');
+    this.btnSoloSkirmish = document.getElementById('btn-lobby-solo-skirmish');
+    this.btnStopSkirmish = document.getElementById('btn-lobby-stop-skirmish');
     this.btnStartRace = document.getElementById('btn-lobby-start-race');
     this.btnFreeFly = document.getElementById('btn-lobby-free-fly');
     this.btnLeave = document.getElementById('btn-lobby-leave');
@@ -231,15 +241,57 @@ export class LobbyUI {
     this.btnIronMesaDogfight?.addEventListener('click', () => {
       if (!this.net.connected || !this.net.isHost) return;
       this.podiumDismissed = false;
-      const loadout = this.selLoadout?.value || 'open';
-      this.onStartDogfight?.({ killLimit: 10, loadout, mapId: 'iron-mesa' });
+      this.onStartDogfight?.({
+        killLimit: 10,
+        loadout: this.selLoadout?.value || 'open',
+        subMode: this.selSubMode?.value || 'ffa',
+        botCount: Number(this.selBots?.value || 0),
+        botSkill: this.selSkill?.value || 'ace',
+        mapId: 'iron-mesa',
+      });
+    });
+
+    this.btnCarrierFjordDogfight?.addEventListener('click', () => {
+      if (!this.net.connected || !this.net.isHost) return;
+      this.podiumDismissed = false;
+      this.onStartDogfight?.({
+        killLimit: 10,
+        loadout: this.selLoadout?.value || 'open',
+        subMode: this.selSubMode?.value || 'ffa',
+        botCount: Number(this.selBots?.value || 0),
+        botSkill: this.selSkill?.value || 'ace',
+        mapId: 'carrier-fjord',
+      });
     });
 
     this.btnStartDogfight?.addEventListener('click', () => {
       if (!this.net.connected || !this.net.isHost) return;
       this.podiumDismissed = false;
-      const loadout = this.selLoadout?.value || 'open';
-      this.onStartDogfight?.({ killLimit: 10, loadout });
+      this.onStartDogfight?.({
+        killLimit: 10,
+        loadout: this.selLoadout?.value || 'open',
+        subMode: this.selSubMode?.value || 'ffa',
+        botCount: Number(this.selBots?.value || 0),
+        botSkill: this.selSkill?.value || 'ace',
+      });
+    });
+
+    this.btnSoloSkirmish?.addEventListener('click', () => {
+      this.podiumDismissed = false;
+      const botCount = Math.max(1, Number(this.selBots?.value || 3));
+      const botSkill = this.selSkill?.value || 'ace';
+      const subMode = this.selSubMode?.value || 'ffa';
+      this.onSoloSkirmish?.({
+        mapId: this.settings.get('mapId'),
+        subMode,
+        botCount,
+        botSkill,
+      });
+    });
+
+    this.btnStopSkirmish?.addEventListener('click', () => {
+      this.onStopSoloSkirmish?.();
+      this.render();
     });
 
     this.btnStartRace?.addEventListener('click', () => {
@@ -476,12 +528,16 @@ export class LobbyUI {
     }
   }
 
-  updateLive(dt, mpRace, gateCount, mpDogfight = null) {
+  updateLive(dt, mpRace, gateCount, mpDogfight = null, soloSkirmish = null) {
     if (this._trickToastTimer > 0) {
       this._trickToastTimer = Math.max(0, this._trickToastTimer - dt);
       if (this._trickToastTimer === 0 && this.elTrickToast) {
         this.elTrickToast.hidden = true;
       }
+    }
+
+    if (this.btnStopSkirmish) {
+      this.btnStopSkirmish.hidden = !soloSkirmish?.active;
     }
 
     if (this.elHudLobbyBtn) {
@@ -494,10 +550,35 @@ export class LobbyUI {
       }
     }
 
-    if (!this.net.connected) {
+    const soloActive = Boolean(soloSkirmish?.active);
+    if (!this.net.connected && !soloActive) {
       if (this.elCountdown) this.elCountdown.hidden = true;
       if (this.elStandings) this.elStandings.hidden = true;
       if (this.elPodium) this.elPodium.hidden = true;
+      return;
+    }
+
+    if (soloActive && !this.net.connected) {
+      if (this.elCountdown) this.elCountdown.hidden = true;
+      if (this.elPodium) this.elPodium.hidden = true;
+      if (this.elStandings) this.elStandings.hidden = false;
+      if (this.elStandingsTitle) {
+        this.elStandingsTitle.textContent =
+          soloSkirmish.subMode === 'coop'
+            ? `CO-OP WAVE ${soloSkirmish.wave} | BOTS: ${soloSkirmish.botsAlive}`
+            : `SOLO SKIRMISH | ${soloSkirmish.kills}K / ${soloSkirmish.deaths}D`;
+      }
+      if (this.elStandingsList) {
+        const sig = `solo|${soloSkirmish.wave}|${soloSkirmish.kills}|${soloSkirmish.deaths}|${soloSkirmish.botsAlive}`;
+        if (sig !== this._lastStandingsSig) {
+          this._lastStandingsSig = sig;
+          this.elStandingsList.innerHTML = '';
+          const li = document.createElement('li');
+          li.className = 'mp-standing-row';
+          li.textContent = `YOU: ${soloSkirmish.kills}K / ${soloSkirmish.deaths}D | HOSTILES UP: ${soloSkirmish.botsAlive}`;
+          this.elStandingsList.appendChild(li);
+        }
+      }
       return;
     }
 
@@ -534,16 +615,24 @@ export class LobbyUI {
     if (showStandings && this.elStandingsList) {
       if (dfActive) {
         const rows = mpDogfight.scores || [];
-        const sig = `df|${mpDogfight.killLimit}|${rows
+        const sig = `df|${mpDogfight.subMode}|${mpDogfight.wave}|${mpDogfight.zoneIndex}|${mpDogfight.teamScores?.blue || 0}:${mpDogfight.teamScores?.red || 0}|${mpDogfight.killLimit}|${rows
           .map((r) => {
             const dId = this.net.peers.find((p) => p.id === r.id)?.droneId || '';
-            return `${r.id}:${dId}:${r.kills}:${r.deaths}:${r.hp}`;
+            return `${r.id}:${dId}:${r.kills}:${r.deaths}:${r.points || 0}:${r.hp}`;
           })
           .join(',')}`;
         if (sig !== this._lastStandingsSig) {
           this._lastStandingsSig = sig;
           if (this.elStandingsTitle) {
-            this.elStandingsTitle.textContent = `DOGFIGHT (TO ${mpDogfight.killLimit}) | ${this.net.roomCode}`;
+            if (mpDogfight.subMode === 'tdm') {
+              this.elStandingsTitle.textContent = `TDM BLU ${mpDogfight.teamScores?.blue || 0} - ${mpDogfight.teamScores?.red || 0} RED | ${this.net.roomCode}`;
+            } else if (mpDogfight.subMode === 'coop') {
+              this.elStandingsTitle.textContent = `CO-OP WAVE ${mpDogfight.wave || 1} | ${this.net.roomCode}`;
+            } else if (mpDogfight.subMode === 'koth') {
+              this.elStandingsTitle.textContent = `KING OF SKY (TO ${(mpDogfight.killLimit || 10) * 10}) | ${this.net.roomCode}`;
+            } else {
+              this.elStandingsTitle.textContent = `DOGFIGHT (TO ${mpDogfight.killLimit}) | ${this.net.roomCode}`;
+            }
           }
           this.elStandingsList.innerHTML = '';
           rows.forEach((r, idx) => {

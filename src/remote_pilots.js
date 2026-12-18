@@ -53,6 +53,7 @@ export class RemotePilotsManager {
     this._qA = new THREE.Quaternion();
     this._qB = new THREE.Quaternion();
     this._tmpPos = new THREE.Vector3();
+    this._tmpVel = new THREE.Vector3();
   }
 
   _createRing() {
@@ -70,6 +71,7 @@ export class RemotePilotsManager {
       vz: 0,
       throttle: 0,
       flags: 0,
+      vtolBlend: 0,
     }));
   }
 
@@ -155,7 +157,13 @@ export class RemotePilotsManager {
           throttle: 0,
           crashed: false,
           isFiring: false,
+          isSmoking: false,
+          vtolBlend: 0,
+          team: 'none',
+          smokeAccum: 0,
+          flybyCooldown: 0,
           worldPos: new THREE.Vector3(),
+          worldVel: new THREE.Vector3(),
           worldQuat: new THREE.Quaternion(),
           visual: this._buildPeerVisuals(meta),
         };
@@ -223,6 +231,7 @@ export class RemotePilotsManager {
     s.vz = pose.vz;
     s.throttle = pose.throttle;
     s.flags = pose.flags;
+    s.vtolBlend = pose.vtolBlend || 0;
   }
 
   _sampleAt(entry, targetMs) {
@@ -239,9 +248,11 @@ export class RemotePilotsManager {
         newest.z + newest.vz * extrapS
       );
       this._qA.set(newest.qx, newest.qy, newest.qz, newest.qw);
+      this._tmpVel.set(newest.vx, newest.vy, newest.vz);
       return {
         throttle: newest.throttle,
         flags: newest.flags,
+        vtolBlend: newest.vtolBlend || 0,
       };
     }
 
@@ -268,6 +279,11 @@ export class RemotePilotsManager {
       a.y + (b.y - a.y) * u,
       a.z + (b.z - a.z) * u
     );
+    this._tmpVel.set(
+      a.vx + (b.vx - a.vx) * u,
+      a.vy + (b.vy - a.vy) * u,
+      a.vz + (b.vz - a.vz) * u
+    );
     this._qA.set(a.qx, a.qy, a.qz, a.qw);
     this._qB.set(b.qx, b.qy, b.qz, b.qw);
     this._qA.slerp(this._qB, u);
@@ -275,10 +291,11 @@ export class RemotePilotsManager {
     return {
       throttle: a.throttle + (b.throttle - a.throttle) * u,
       flags: b.flags,
+      vtolBlend: b.vtolBlend || 0,
     };
   }
 
-  update(dt, localPos) {
+  update(dt, localPos, { onSmoke = null, onFlyby = null } = {}) {
     const now = performance.now();
     const renderTime = now - INTERP_DELAY_MS;
 
@@ -306,10 +323,13 @@ export class RemotePilotsManager {
       v.root.position.copy(this._tmpPos);
       v.meshObj.group.quaternion.copy(this._qA);
       entry.worldPos.copy(this._tmpPos);
+      entry.worldVel.copy(this._tmpVel);
       entry.worldQuat.copy(this._qA);
       entry.throttle = sampled.throttle;
       entry.crashed = (sampled.flags & 1) !== 0;
       entry.isFiring = (sampled.flags & 8) !== 0;
+      entry.isSmoking = (sampled.flags & 16) !== 0;
+      entry.vtolBlend = sampled.vtolBlend || 0;
 
       // Spin rotors/props (tail rotor spins on X; main rotors/quad props spin on Y)
       const spinSpeed = 16 + sampled.throttle * 105;
@@ -327,6 +347,10 @@ export class RemotePilotsManager {
         }
       }
 
+      if (v.meshObj.vtolNozzle) {
+        v.meshObj.vtolNozzle.rotation.x = -(1 - entry.vtolBlend) * Math.PI * 0.48;
+      }
+
       if (v.meshObj.afterburner) {
         const abScale = 0.45 + sampled.throttle * 1.45;
         v.meshObj.afterburner.scale.set(
@@ -334,10 +358,25 @@ export class RemotePilotsManager {
           abScale,
           0.7 + sampled.throttle * 0.4
         );
-        v.meshObj.afterburner.material.opacity = 0.35 + sampled.throttle * 0.6;
+        if (v.meshObj.afterburner.material) {
+          v.meshObj.afterburner.material.opacity = 0.35 + sampled.throttle * 0.6;
+        }
+      }
+
+      if (entry.isSmoking && onSmoke) {
+        entry.smokeAccum += dt;
+        if (entry.smokeAccum >= 0.08) {
+          entry.smokeAccum = 0;
+          onSmoke(entry.worldPos);
+        }
       }
 
       const dist = localPos ? this._tmpPos.distanceTo(localPos) : 10;
+      if (entry.flybyCooldown > 0) entry.flybyCooldown = Math.max(0, entry.flybyCooldown - dt);
+      if (onFlyby && dist < 24 && entry.worldVel.length() > 30 && entry.flybyCooldown <= 0) {
+        entry.flybyCooldown = 1.6;
+        onFlyby(dist, entry.worldVel.length());
+      }
       if (dist < nearestDist) {
         nearestDist = dist;
         nearestThrottle = sampled.throttle;
@@ -383,7 +422,10 @@ export class RemotePilotsManager {
         callsign: entry.callsign,
         color: entry.color,
         droneId: entry.droneId,
+        team: entry.team || 'none',
+        alive: true,
         position: entry.worldPos,
+        velocity: entry.worldVel,
         quaternion: entry.worldQuat,
         isFiring: entry.isFiring,
       });

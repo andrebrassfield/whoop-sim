@@ -1546,6 +1546,22 @@ function buildIronMesa() {
       { x: 0.0, y: 0.1, z: -60.0, yaw: Math.PI },
       { x: -14.0, y: 0.1, z: 62.0, yaw: 0 },
     ],
+    repairPads: [
+      { id: 'north-pad', name: 'North Hangar Pad', pos: [-16, 0.1, -30], radius: 8 },
+      { id: 'south-pad', name: 'South Hangar Pad', pos: [16, 0.1, 30], radius: 8 },
+    ],
+    destructibles: [
+      { id: 'im-radar', name: 'ATC Radar Dome', kind: 'radar', pos: [4, 24.5, -34], radius: 3.4, hp: 100 },
+      { id: 'im-fuel-n', name: 'North Fuel Silo', kind: 'fuel', pos: [-42, 3.0, -42], radius: 4.5, hp: 120 },
+      { id: 'im-fuel-s', name: 'South Fuel Silo', kind: 'fuel', pos: [42, 3.0, 42], radius: 4.5, hp: 120 },
+      { id: 'im-sam', name: 'Canyon SAM Pod', kind: 'sam', pos: [4, 3.2, 86], radius: 4.0, hp: 110 },
+    ],
+    skyZones: [
+      { name: 'CENTRAL TARMAC', pos: [0, 18, 0], radius: 22 },
+      { name: 'WEST ROCK ARCH', pos: [-96, 18, 0], radius: 24 },
+      { name: 'EAST VIADUCT', pos: [96, 28, 0], radius: 24 },
+      { name: 'NORTH RADIO PEAK', pos: [4, 48, -94], radius: 26 },
+    ],
     orbitDefaultPos: { x: 0, y: 58, z: 112 },
     orbitDefaultTarget: { x: 0, y: 12, z: 0 },
     gates: [
@@ -1573,6 +1589,200 @@ function buildIronMesa() {
   };
 }
 
+// Map 10: Glacier Fjord & Carrier Strike (320x280x110m Open-Air Naval + Alpine PvP Arena)
+function buildCarrierFjord() {
+  const solids = [
+    // Nimitz-class Aircraft Carrier CVN-78 centered around [0, 0, 0] (length 136m along X, deck y=14.4)
+    // Lower keel + lateral bulkheads leaving bow (-68), stern (+68), and mid-bay elevator openings flyable!
+    { id: 'cvn-keel', group: 'carrierHull', center: [0, 1.0, 0], size: [128, 2.0, 28] },
+    { id: 'cvn-wall-nw', group: 'carrierHull', center: [-36, 7.2, -13], size: [42, 10.6, 2.4] },
+    { id: 'cvn-wall-ne', group: 'carrierHull', center: [36, 7.2, -13], size: [42, 10.6, 2.4] },
+    { id: 'cvn-wall-sw', group: 'carrierHull', center: [-36, 7.2, 13], size: [42, 10.6, 2.4] },
+    { id: 'cvn-wall-se', group: 'carrierHull', center: [36, 7.2, 13], size: [42, 10.6, 2.4] },
+    { id: 'cvn-hangar-pillar-w', group: 'carrierDeck', center: [-18, 7.2, 0], size: [2.4, 10.6, 2.4] },
+    { id: 'cvn-hangar-pillar-e', group: 'carrierDeck', center: [18, 7.2, 0], size: [2.4, 10.6, 2.4] },
+    // Flight deck top slab (y = 12.6..14.4)
+    { id: 'cvn-deck', group: 'carrierDeck', center: [0, 13.5, 0], size: [136, 1.8, 34] },
+    { id: 'cvn-bow-sponsor', group: 'carrierHull', center: [-69, 13.2, 0], size: [4, 2.2, 22] },
+    // Starboard Island Superstructure (x = 20..42, z = 11..16.5)
+    { id: 'cvn-island-base', group: 'carrierIsland', center: [30, 19.2, 13.8], size: [22, 9.6, 5.4] },
+    { id: 'cvn-island-bridge', group: 'carrierIsland', center: [31, 25.8, 13.8], size: [15, 3.8, 5.8] },
+    { id: 'cvn-island-glass', group: 'accentCyan', center: [31, 26.2, 10.8], size: [13, 1.4, 0.3] },
+    { id: 'cvn-island-mast', group: 'carrierIsland', center: [30, 31.2, 13.8], size: [2.4, 7.0, 2.4] },
+    { id: 'cvn-island-beacon', group: 'accentRed', center: [30, 35.0, 13.8], size: [1.0, 0.8, 1.0] },
+    // Parked deck wing silhouette barriers near aft starboard deck for tactical cover
+    { id: 'cvn-blast-deflector', group: 'accentAmber', center: [-30, 15.1, -6], size: [1.2, 1.4, 12] },
+
+    // Escort Guided-Missile Frigate (NW sector x = -62, z = -76)
+    { id: 'frig-hull', group: 'carrierHull', center: [-62, 2.6, -76], size: [52, 5.2, 11] },
+    { id: 'frig-super', group: 'carrierIsland', center: [-66, 8.2, -76], size: [18, 6.2, 7.5] },
+    { id: 'frig-mast', group: 'carrierIsland', center: [-68, 14.5, -76], size: [2.2, 6.8, 2.2] },
+    { id: 'frig-heli-glow', group: 'accentCyan', center: [-45, 5.3, -76], size: [10, 0.25, 9] },
+
+    // Offshore Oil & Fuel Rig (SE sector x = 84, z = 64) with fly-under crossbeam legs
+    { id: 'rig-leg-nw', group: 'rigSteel', center: [74, 8.5, 54], size: [3.2, 17, 3.2] },
+    { id: 'rig-leg-ne', group: 'rigSteel', center: [94, 8.5, 54], size: [3.2, 17, 3.2] },
+    { id: 'rig-leg-sw', group: 'rigSteel', center: [74, 8.5, 74], size: [3.2, 17, 3.2] },
+    { id: 'rig-leg-se', group: 'rigSteel', center: [94, 8.5, 74], size: [3.2, 17, 3.2] },
+    { id: 'rig-platform', group: 'carrierDeck', center: [84, 17.5, 64], size: [28, 1.8, 28] },
+    { id: 'rig-derrick', group: 'rigSteel', center: [79, 27.0, 58], size: [5.5, 17.2, 5.5] },
+    { id: 'rig-flare-tip', group: 'accentAmber', center: [79, 36.2, 58], size: [1.4, 1.2, 1.4] },
+
+    // West Glacier Sea Cave Arch (x = -112, z = -14..42, 26m wide x 24m tall tunnel!)
+    { id: 'w-glacier-n', group: 'rock', center: [-112, 22, -26], size: [28, 44, 24] },
+    { id: 'w-glacier-s', group: 'rock', center: [-112, 22, 34], size: [28, 44, 26] },
+    { id: 'w-glacier-span', group: 'snowCap', center: [-112, 33, 4], size: [30, 18, 36] },
+    { id: 'w-glacier-peak', group: 'snowCap', center: [-122, 28, 58], size: [26, 56, 26] },
+
+    // North Alpine Fjord Ridge & Outpost Peak (z = -112)
+    { id: 'n-fjord-w', group: 'rock', center: [-52, 24, -116], size: [48, 48, 28] },
+    { id: 'n-fjord-w-cap', group: 'snowCap', center: [-52, 51, -116], size: [36, 8, 22] },
+    { id: 'n-fjord-e', group: 'rock', center: [38, 28, -114], size: [54, 56, 30] },
+    { id: 'n-fjord-e-cap', group: 'snowCap', center: [38, 58, -114], size: [40, 8, 24] },
+    { id: 'n-outpost-plinth', group: 'carrierDeck', center: [94, 10, -88], size: [26, 20, 26] },
+
+    // East Glacier Twin Archway (x = 114, z = -42..16)
+    { id: 'e-glacier-n', group: 'rock', center: [114, 21, -40], size: [26, 42, 22] },
+    { id: 'e-glacier-s', group: 'rock', center: [114, 21, 16], size: [26, 42, 22] },
+    { id: 'e-glacier-span', group: 'snowCap', center: [114, 31, -12], size: [28, 16, 34] },
+
+    // South Fortress Iceberg + Strait
+    { id: 's-berg-w', group: 'snowCap', center: [-48, 18, 96], size: [38, 36, 28] },
+    { id: 's-berg-e', group: 'rock', center: [18, 21, 104], size: [44, 42, 30] },
+    { id: 's-berg-e-cap', group: 'snowCap', center: [18, 44, 104], size: [32, 6, 22] },
+  ];
+
+  const glowLights = [
+    { pos: [30, 35.6, 13.8], color: 0xff4d4d, scale: 8.5 },
+    { pos: [-62, 14.5, 0], color: 0x2ee6c5, scale: 7.0 },
+    { pos: [62, 14.5, 0], color: 0xf59e42, scale: 7.0 },
+    { pos: [-45, 7.0, -76], color: 0x2ee6c5, scale: 7.5 },
+    { pos: [79, 37.0, 58], color: 0xffaa3b, scale: 9.5 },
+    { pos: [-112, 18.0, 4], color: 0x38bdf8, scale: 11.0 },
+    { pos: [114, 17.0, -12], color: 0x38bdf8, scale: 11.0 },
+  ];
+
+  const movers = [
+    { type: 'radar', pos: [30, 34.8, 13.8], speed: 1.4 },
+    { type: 'radar', pos: [-68, 18.2, -76], speed: 1.6 },
+    { type: 'soaringBird', center: [-40, 0, -40], y: 46, rx: 36, rz: 26, speed: 0.36 },
+    { type: 'soaringBird', center: [50, 0, 36], y: 52, rx: 40, rz: 28, speed: -0.32 },
+  ];
+
+  return {
+    id: 'carrier-fjord',
+    name: 'Glacier Fjord & Carrier Strike',
+    shortName: 'CARRIER FJORD',
+    subtitle: '320x280m arctic sea & 135m CVN-78 Carrier strike zone with fly-through hangar, frigate, oil rig, and glacier caves.',
+    ambience: 'arctic',
+    bounds: { minX: -160, maxX: 160, minY: 0, maxY: 110, minZ: -140, maxZ: 140 },
+    openCeiling: true,
+    wind: { base: [2.8, 0, -1.2], gustAmp: 1.6, gustFreq: 0.28, turbulence: 0.42 },
+    altWeather: {
+      label: 'Arctic Squall',
+      bg: 0x101c2b,
+      fogColor: 0x1b2d42,
+      fogNear: 26,
+      fogFar: 250,
+      hemiSky: 0x7aa4d4,
+      hemiGround: 0x0b1624,
+      hemiIntensity: 0.95,
+      dirColor: 0xb8d8ff,
+      dirIntensity: 1.05,
+      snow: { count: 720, color: 0xeaf4ff, size: 0.32 },
+      windStreaks: true,
+      lightning: true,
+      windMult: 2.2,
+    },
+    medals: { gold: 48000, silver: 64000, bronze: 82000 },
+    atmosphere: {
+      bg: 0x264b70,
+      fogColor: 0x5c80a6,
+      fogNear: 65,
+      fogFar: 380,
+      hemiSky: 0xd8ecff,
+      hemiGround: 0x1a3248,
+      hemiIntensity: 1.18,
+      dirColor: 0xffdfb8,
+      dirIntensity: 1.32,
+      dirPos: [-90, 115, 70],
+      snow: { count: 260, color: 0xffffff, size: 0.22 },
+      windStreaks: false,
+    },
+    floorStyle: 'arcticOcean',
+    wallStyle: 'none',
+    hasArcticHorizon: true,
+    carrierDeck: { pos: [0, 14.45, 0], width: 136, depth: 34 },
+    palette: {
+      carrierHull: { color: 0x2a333f, roughness: 0.64, metalness: 0.38 },
+      carrierDeck: { color: 0x252b34, roughness: 0.78, metalness: 0.18 },
+      carrierIsland: { color: 0x4b5666, roughness: 0.54, metalness: 0.32 },
+      rigSteel: { color: 0x624e3c, roughness: 0.56, metalness: 0.48 },
+      rock: { color: 0x3b4858, roughness: 0.92, metalness: 0.06 },
+      snowCap: { color: 0xdbe7f4, roughness: 0.86, metalness: 0.04 },
+      accentAmber: { color: 0xffaa3b, emissive: 0xb86a14, emissiveIntensity: 0.9, roughness: 0.3 },
+      accentCyan: { color: 0x2ee6c5, emissive: 0x189c86, emissiveIntensity: 0.9, roughness: 0.3 },
+      accentRed: { color: 0xff4d4d, emissive: 0xd42222, emissiveIntensity: 1.1, roughness: 0.3 },
+    },
+    solids,
+    glowLights,
+    movers,
+    gateSpec: { innerWidth: 6.5, innerHeight: 5.2, frameThickness: 0.22, frameDepth: 0.26 },
+    gateColors: [0x38bdf8, 0x2ee6c5, 0xffaa3b, 0x7df9ff],
+    launchPad: { x: 42.0, y: 14.5, z: -2.0, yaw: Math.PI * 0.5 },
+    freeSpawn: { x: 30.0, y: 14.5, z: -2.0, yaw: Math.PI * 0.5 },
+    pvpSpawns: [
+      { x: 42.0, y: 14.5, z: -4.0, yaw: Math.PI * 0.5 },
+      { x: -45.0, y: 5.6, z: -76.0, yaw: -Math.PI * 0.35 },
+      { x: 86.0, y: 18.6, z: 68.0, yaw: Math.PI * 0.75 },
+      { x: -48.0, y: 14.5, z: 4.0, yaw: -Math.PI * 0.5 },
+      { x: 94.0, y: 20.2, z: -88.0, yaw: Math.PI * 0.25 },
+      { x: -16.0, y: 14.5, z: -6.0, yaw: 0 },
+    ],
+    repairPads: [
+      { id: 'cvn-pad', name: 'CVN-78 Flight Deck', pos: [-10, 14.5, -2], radius: 14 },
+      { id: 'frigate-pad', name: 'Frigate Helipad', pos: [-45, 5.5, -76], radius: 7 },
+      { id: 'rig-pad', name: 'Oil Rig Helipad', pos: [88, 18.5, 68], radius: 8 },
+    ],
+    destructibles: [
+      { id: 'cf-cvn-radar', name: 'CVN-78 Island Radar', kind: 'radar', pos: [30, 35.8, 13.8], radius: 3.6, hp: 120 },
+      { id: 'cf-rig-fuel', name: 'Oil Rig Fuel Tank', kind: 'fuel', pos: [79, 20.5, 68], radius: 4.6, hp: 130 },
+      { id: 'cf-frig-sam', name: 'Frigate SAM Battery', kind: 'sam', pos: [-56, 7.2, -76], radius: 3.8, hp: 110 },
+      { id: 'cf-north-radar', name: 'Fjord Outpost Radar', kind: 'radar', pos: [94, 21.5, -88], radius: 4.0, hp: 115 },
+    ],
+    skyZones: [
+      { name: 'CARRIER DECK', pos: [0, 24, 0], radius: 26 },
+      { name: 'WEST SEA CAVE', pos: [-112, 16, 4], radius: 24 },
+      { name: 'OIL RIG TOWER', pos: [84, 30, 64], radius: 25 },
+      { name: 'ESCORT FRIGATE', pos: [-62, 18, -76], radius: 24 },
+    ],
+    orbitDefaultPos: { x: -40, y: 68, z: 128 },
+    orbitDefaultTarget: { x: 0, y: 16, z: 0 },
+    gates: [
+      { id: 1, pos: [6.0, 18.5, -2.0], normal: [-1, 0, 0] },
+      { id: 2, pos: [-48.0, 18.5, -2.0], normal: [-1, 0, 0] },
+      { id: 3, pos: [-58.0, 7.5, 0.0], normal: [1, 0, 0] },
+      { id: 4, pos: [0.0, 7.5, 0.0], normal: [1, 0, 0] },
+      { id: 5, pos: [62.0, 9.0, -8.0], normal: [0.6, 0.15, -0.78] },
+      { id: 6, pos: [114.0, 12.0, -12.0], normal: [0, 0, -1] },
+      { id: 7, pos: [94.0, 26.0, -88.0], normal: [-0.85, 0.1, -0.5] },
+      { id: 8, pos: [0.0, 24.0, -96.0], normal: [-1, 0, 0] },
+      { id: 9, pos: [-62.0, 16.0, -76.0], normal: [-0.35, -0.1, 0.92] },
+      { id: 10, pos: [-112.0, 13.0, -10.0], normal: [0, 0, 1] },
+      { id: 11, pos: [-112.0, 13.0, 18.0], normal: [0, 0, 1] },
+      { id: 12, pos: [-84.0, 20.0, 62.0], normal: [0.75, 0.1, 0.65] },
+      { id: 13, pos: [-14.0, 22.0, 82.0], normal: [0.95, 0.05, -0.25] },
+      { id: 14, pos: [52.0, 24.0, 72.0], normal: [0.85, 0.1, -0.45] },
+      { id: 15, pos: [84.0, 10.0, 64.0], normal: [0.2, 0.1, 0.95] },
+      { id: 16, pos: [79.0, 32.0, 58.0], normal: [-0.85, 0.15, -0.5] },
+      { id: 17, pos: [48.0, 22.0, 22.0], normal: [-0.82, -0.15, -0.55] },
+      { id: 18, pos: [30.0, 28.0, 6.0], normal: [-0.95, -0.15, -0.2] },
+      { id: 19, pos: [-24.0, 22.0, -24.0], normal: [0.9, -0.1, 0.4] },
+      { id: 20, pos: [20.0, 18.5, -2.0], normal: [-1, 0, 0] },
+    ],
+  };
+}
+
 export const MAPS = {
   'neon-bando': buildNeonBando(),
   'gym-whoop': buildGymWhoop(),
@@ -1583,6 +1793,7 @@ export const MAPS = {
   'red-rock-canyon': buildRedRockCanyon(),
   'metro-subway': buildMetroSubway(),
   'iron-mesa': buildIronMesa(),
+  'carrier-fjord': buildCarrierFjord(),
 };
 
 export const MAP_ORDER = [
@@ -1595,6 +1806,7 @@ export const MAP_ORDER = [
   'red-rock-canyon',
   'metro-subway',
   'iron-mesa',
+  'carrier-fjord',
 ];
 
 export function getMapDef(id) {

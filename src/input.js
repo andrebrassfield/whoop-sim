@@ -119,6 +119,10 @@ export class InputManager {
     this.throttleLocked = false;
     this.mouseFireHeld = false;
     this.testFireHeld = false;
+    this.testSecondaryTrigger = false;
+    this.testFlareTrigger = false;
+    this.testVtolToggle = false;
+    this.prevL2Pressed = false;
 
     this.keys = new Set();
     this.pendingActions = {
@@ -138,6 +142,10 @@ export class InputManager {
       toggleBlackboxOsd: false,
       toggleFlightHud: false,
       toggleLobby: false,
+      fireSecondary: false,
+      deployFlares: false,
+      toggleVtol: false,
+      quickSwapIndex: -1,
     };
 
     this.pendingEditor = {
@@ -239,6 +247,7 @@ export class InputManager {
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerUp = this._onPointerUp.bind(this);
+    this._onContextMenu = this._onContextMenu.bind(this);
     this._onBlur = this._onBlur.bind(this);
     this._onGamepadConnected = this._onGamepadConnected.bind(this);
     this._onGamepadDisconnected = this._onGamepadDisconnected.bind(this);
@@ -247,6 +256,7 @@ export class InputManager {
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('pointerdown', this._onPointerDown);
     window.addEventListener('pointerup', this._onPointerUp);
+    window.addEventListener('contextmenu', this._onContextMenu);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('gamepadconnected', this._onGamepadConnected);
     window.addEventListener('gamepaddisconnected', this._onGamepadDisconnected);
@@ -486,18 +496,34 @@ export class InputManager {
   _onPointerDown(event) {
     this._fireGesture();
     if (
-      event?.button === 0 &&
       event?.target?.id === 'sim-canvas' &&
       !this.menuActive &&
       !this.editorModeActive &&
       !this.photoModeActive
     ) {
-      this.mouseFireHeld = true;
+      if (event.button === 0) {
+        this.mouseFireHeld = true;
+      } else if (event.button === 2) {
+        this.pendingActions.fireSecondary = true;
+      } else if (event.button === 1) {
+        this.pendingActions.deployFlares = true;
+      }
     }
   }
 
   _onPointerUp() {
     this.mouseFireHeld = false;
+  }
+
+  _onContextMenu(event) {
+    if (
+      event?.target?.id === 'sim-canvas' &&
+      !this.menuActive &&
+      !this.editorModeActive &&
+      !this.photoModeActive
+    ) {
+      event.preventDefault();
+    }
   }
 
   _onKeyDown(event) {
@@ -601,6 +627,12 @@ export class InputManager {
       else if (code === 'KeyK') this.pendingActions.toggleBlackboxOsd = true;
       else if (code === 'KeyI') this.pendingActions.toggleFlightHud = true;
       else if (code === 'KeyU') this.pendingActions.toggleLobby = true;
+      else if (code === 'KeyQ') this.pendingActions.fireSecondary = true;
+      else if (code === 'KeyE') this.pendingActions.deployFlares = true;
+      else if (code === 'KeyX') this.pendingActions.toggleVtol = true;
+      else if (code >= 'Digit2' && code <= 'Digit6') {
+        this.pendingActions.quickSwapIndex = Number(code.slice(5)) - 2;
+      }
     }
 
     this.keys.add(code);
@@ -710,7 +742,21 @@ export class InputManager {
     const editorActs = { ...this.pendingEditor };
     const editorPad = { lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 };
 
-    for (const key of Object.keys(this.pendingActions)) this.pendingActions[key] = false;
+    for (const key of Object.keys(this.pendingActions)) {
+      this.pendingActions[key] = key === 'quickSwapIndex' ? -1 : false;
+    }
+    if (this.testSecondaryTrigger) {
+      actions.fireSecondary = true;
+      this.testSecondaryTrigger = false;
+    }
+    if (this.testFlareTrigger) {
+      actions.deployFlares = true;
+      this.testFlareTrigger = false;
+    }
+    if (this.testVtolToggle) {
+      actions.toggleVtol = true;
+      this.testVtolToggle = false;
+    }
     for (const key of Object.keys(this.pendingNav)) this.pendingNav[key] = false;
     for (const key of Object.keys(this.pendingEditor)) this.pendingEditor[key] = false;
 
@@ -862,6 +908,18 @@ export class InputManager {
           if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_RIGHT)) {
             actions.toggleBlackboxOsd = true;
           }
+          const l2Val = rawButtons[GP_BUTTON.L2]?.value ?? 0;
+          const l2Now = l2Val > 0.35 || this._isButtonPressed(rawButtons, GP_BUTTON.L2);
+          if (l2Now && !this.prevL2Pressed) {
+            actions.fireSecondary = true;
+          }
+          this.prevL2Pressed = l2Now;
+          if (this._isButtonRising(rawButtons, GP_BUTTON.L3) || this._isButtonRising(rawButtons, GP_BUTTON.DPAD_LEFT)) {
+            actions.deployFlares = true;
+          }
+          if (this._isButtonRising(rawButtons, GP_BUTTON.R3)) {
+            actions.toggleVtol = true;
+          }
           const r2Val = rawButtons[GP_BUTTON.R2]?.value ?? 0;
           if (r2Val > 0.25 || this._isButtonPressed(rawButtons, GP_BUTTON.R2)) {
             gamepadFire = true;
@@ -971,6 +1029,7 @@ export class InputManager {
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('pointerdown', this._onPointerDown);
     window.removeEventListener('pointerup', this._onPointerUp);
+    window.removeEventListener('contextmenu', this._onContextMenu);
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('gamepadconnected', this._onGamepadConnected);
     window.removeEventListener('gamepaddisconnected', this._onGamepadDisconnected);

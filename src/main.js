@@ -1,11 +1,10 @@
-// Main entry point for Whoop Sim v8:
+// Main entry point for Whoop Sim v9 (Combined-Arms Air Combat):
 // Wires Three.js WebGLRenderer (AgX tone mapping, Fast/Full graphics tiers),
-// 9 dynamic maps including the Iron Mesa Valley PvP desert/mountain arena,
-// in-game Track Editor with custom courses & WS4C1 share codes,
-// 7 aircraft classes (35mm-5in FPV quads, WW2 Gunship, UH-60 Black Hawk,
-// F-22 Raptor FPV Jet with forward aerodynamic flight), 120 Hz physics,
-// freestyle trick engine & combo scoring, HUD/Blackbox OSD, Replay, Photo Mode,
-// procedural audio, and drop-in multiplayer racing + mixed-aircraft Dogfight (U).
+// 10 dynamic maps including Iron Mesa Valley & Glacier Fjord Carrier Strike,
+// 10 aircraft classes (35mm-5in quads, WW2 Gunship, UH-60 Black Hawk,
+// F-22 Raptor, A-10 Warthog, F-35B VTOL Jump Jet), secondary ordnance & flares,
+// 2D Combat Avionics HUD + Tactical Radar, AI Bot Squadron & Co-Op Waves,
+// Destructibles & Repair Pads, 3s Killcam + Quick-Swap, Replay, Photo Mode, and Multiplayer (U).
 
 import * as THREE from 'three';
 import { COMBAT_DRONE_IDS, DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
@@ -31,6 +30,8 @@ import { MultiplayerClient, parseRoomInviteFromLocation } from './net.js';
 import { RemotePilotsManager } from './remote_pilots.js';
 import { LobbyUI } from './lobby_ui.js';
 import { WeaponSystem } from './weapons.js';
+import { AvionicsHud } from './avionics.js';
+import { AiPilotsManager } from './ai_pilots.js';
 
 window.__WHOOP_SIM_BOOTED = true;
 
@@ -140,15 +141,40 @@ const mpRace = {
 
 const mpDogfight = {
   active: false,
+  subMode: 'ffa',
+  botCount: 0,
+  botSkill: 'ace',
   killLimit: 10,
   winnerId: null,
   hp: 100,
+  maxHp: 100,
   alive: true,
   respawnTimer: 0,
   killerName: '',
+  killerId: null,
+  killerPos: null,
+  team: 'none',
+  teamScores: { blue: 0, red: 0 },
+  wave: 1,
+  zoneIndex: 0,
   scores: [],
   hitMarkerTimer: 0,
   damageFlashTimer: 0,
+  repairing: false,
+  kothAccum: 0,
+  botSyncTimer: 0,
+  smokeTimer: 0,
+  repairSyncTimer: 0,
+};
+
+const soloSkirmish = {
+  active: false,
+  subMode: 'ffa',
+  botCount: 0,
+  botSkill: 'ace',
+  kills: 0,
+  deaths: 0,
+  wave: 1,
 };
 
 const elMapLoadingPill = document.getElementById('map-loading-pill');
@@ -160,15 +186,19 @@ const elCombatHud = document.getElementById('combat-hud');
 const elCombatJetTelemetry = document.getElementById('combat-jet-telemetry');
 const elCombatSpdVal = document.getElementById('combat-spd-val');
 const elCombatAltVal = document.getElementById('combat-alt-val');
+const elCombatVtolBadge = document.getElementById('combat-vtol-badge');
 const elCombatAbBadge = document.getElementById('combat-ab-badge');
 const elCombatHpFill = document.getElementById('combat-hp-fill');
 const elCombatHpVal = document.getElementById('combat-hp-val');
 const elCombatHeatLabel = document.getElementById('combat-heat-label');
 const elCombatHeatFill = document.getElementById('combat-heat-fill');
 const elCombatHeatVal = document.getElementById('combat-heat-val');
+const elCombatSecVal = document.getElementById('combat-sec-val');
+const elCombatFlareVal = document.getElementById('combat-flare-val');
 const elDamageFlash = document.getElementById('mp-damage-flash');
 const elRespawnBanner = document.getElementById('mp-respawn-banner');
 const elRespawnText = document.getElementById('mp-respawn-text');
+const elQuickSwapRow = document.getElementById('mp-quickswap-row');
 
 let settingsUI = null;
 let editor = null;
@@ -176,6 +206,19 @@ let net = null;
 let remotePilots = null;
 let lobbyUI = null;
 const weapons = new WeaponSystem({ scene, world, audio });
+const avionics = new AvionicsHud();
+const aiPilots = new AiPilotsManager(world);
+
+if (elQuickSwapRow) {
+  for (const btn of elQuickSwapRow.querySelectorAll('[data-quickswap]')) {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.quickswap;
+      if (id && COMBAT_DRONE_IDS.includes(id)) {
+        applyDroneImmediate(id);
+      }
+    });
+  }
+}
 
 function setMapLoadingBanner(mapName = '') {
   if (elMapLoadingPill) {
@@ -406,12 +449,20 @@ function applyDroneImmediate(droneId) {
     ambienceType: activeMap.ambience,
   });
   world.setDroneClass(vals.droneId);
+  weapons.resetCombatLoadout(vals.droneId);
+  const newMaxHp = getDroneClass(vals.droneId).maxHp || 100;
+  mpDogfight.maxHp = newMaxHp;
+  if (!mpDogfight.active) {
+    mpDogfight.hp = newMaxHp;
+  }
   exitSpecialModes();
-  physics.setSpawn(
-    mpDogfight.active
-      ? getDogfightSpawn(activeMap, activeCourse)
-      : getActiveSpawn(activeMap, activeCourse)
-  );
+  if (mpDogfight.alive) {
+    physics.setSpawn(
+      mpDogfight.active || soloSkirmish.active
+        ? getDogfightSpawn(activeMap, activeCourse)
+        : getActiveSpawn(activeMap, activeCourse)
+    );
+  }
   if (net?.connected) {
     net.sendProfile({
       callsign: vals.pilotCallsign,
@@ -655,23 +706,98 @@ function resetMultiplayerRaceState() {
 
 function resetMultiplayerDogfightState() {
   mpDogfight.active = false;
+  mpDogfight.subMode = 'ffa';
+  mpDogfight.botCount = 0;
   mpDogfight.killLimit = 10;
   mpDogfight.winnerId = null;
-  mpDogfight.hp = 100;
+  mpDogfight.maxHp = getDroneClass(settings.get('droneId')).maxHp || 100;
+  mpDogfight.hp = mpDogfight.maxHp;
   mpDogfight.alive = true;
   mpDogfight.respawnTimer = 0;
   mpDogfight.killerName = '';
+  mpDogfight.killerId = null;
+  mpDogfight.killerPos = null;
+  mpDogfight.team = 'none';
+  mpDogfight.teamScores = { blue: 0, red: 0 };
+  mpDogfight.wave = 1;
+  mpDogfight.zoneIndex = 0;
   mpDogfight.scores = [];
   mpDogfight.hitMarkerTimer = 0;
   mpDogfight.damageFlashTimer = 0;
+  mpDogfight.repairing = false;
   weapons.clear();
+  if (!soloSkirmish.active) {
+    aiPilots.clear();
+    world.setSkyZone(null, false);
+  }
+  input.setThrottleLocked(false);
+}
+
+function startSoloSkirmish({ mapId = '', subMode = 'ffa', botCount = 3, botSkill = 'ace' } = {}) {
+  if (net?.connected) return;
+  if (mapId && mapId !== settings.get('mapId')) {
+    applyMapImmediate(mapId);
+  }
+  if (!COMBAT_DRONE_IDS.includes(settings.get('droneId'))) {
+    applyDroneImmediate('gunship');
+  }
+  const activeMap = getMapDef(settings.get('mapId'));
+  const mhp = getDroneClass(settings.get('droneId')).maxHp || 100;
+  soloSkirmish.active = true;
+  soloSkirmish.subMode = subMode || 'ffa';
+  soloSkirmish.botCount = Math.max(1, Math.min(6, Math.round(botCount)));
+  soloSkirmish.botSkill = botSkill || 'ace';
+  soloSkirmish.kills = 0;
+  soloSkirmish.deaths = 0;
+  soloSkirmish.wave = 1;
+
+  mpDogfight.maxHp = mhp;
+  mpDogfight.hp = mhp;
+  mpDogfight.alive = true;
+  mpDogfight.respawnTimer = 0;
+  mpDogfight.killerName = '';
+  mpDogfight.killerId = null;
+  mpDogfight.killerPos = null;
+  mpDogfight.zoneIndex = 0;
+  weapons.clear();
+  weapons.resetCombatLoadout(settings.get('droneId'));
+  world.resetDestructibles();
+  aiPilots.spawnSquadron({
+    count: soloSkirmish.botCount,
+    subMode: soloSkirmish.subMode,
+    skill: soloSkirmish.botSkill,
+    mapDef: activeMap,
+    wave: 1,
+  });
+  if (soloSkirmish.subMode === 'koth' && activeMap.skyZones?.length) {
+    world.setSkyZone(activeMap.skyZones[0], true, 0xfacc15);
+  } else {
+    world.setSkyZone(null, false);
+  }
+  if (lobbyUI?.open) lobbyUI.close();
+  if (settingsUI?.open) settingsUI.close();
+  paused = false;
+  exitSpecialModes();
+  input.setMenuActive(false);
+  input.setThrottleLocked(false);
+  physics.setSpawn(getDogfightSpawn(activeMap, activeCourse));
+  race.notifyBanner(`SKIRMISH LIVE: ${soloSkirmish.botCount} AI HOSTILES INBOUND`, 2.4);
+}
+
+function stopSoloSkirmish() {
+  soloSkirmish.active = false;
+  aiPilots.clear();
+  world.setSkyZone(null, false);
+  mpDogfight.alive = true;
+  mpDogfight.hp = mpDogfight.maxHp;
   input.setThrottleLocked(false);
 }
 
 function syncCombatHud() {
   const droneId = settings.get('droneId');
   const isCombatAircraft = COMBAT_DRONE_IDS.includes(droneId);
-  const isJet = droneId === 'fighterjet';
+  const isJet = droneId === 'fighterjet' || droneId === 'warthog' || droneId === 'vtol';
+  const combatModeActive = mpDogfight.active || soloSkirmish.active;
   const showCombat =
     !paused &&
     !settingsUI?.open &&
@@ -679,7 +805,7 @@ function syncCombatHud() {
     !photoMode &&
     !editor?.active &&
     !replay.active &&
-    (isCombatAircraft || mpDogfight.active);
+    (isCombatAircraft || combatModeActive);
 
   const showReticle = showCombat && cameraRig.mode === 'fpv' && mpDogfight.alive;
   if (elWw2Reticle) {
@@ -691,11 +817,14 @@ function syncCombatHud() {
   if (elDamageFlash) elDamageFlash.hidden = !(mpDogfight.damageFlashTimer > 0);
 
   if (elRespawnBanner) {
-    const showDead = mpDogfight.active && !mpDogfight.alive && !mpDogfight.winnerId;
+    const showDead = combatModeActive && !mpDogfight.alive && !mpDogfight.winnerId;
     elRespawnBanner.hidden = !showDead;
     if (showDead && elRespawnText) {
       const sec = Math.max(1, Math.ceil(mpDogfight.respawnTimer));
       elRespawnText.textContent = `SHOT DOWN BY ${mpDogfight.killerName || 'PILOT'} | RESPAWNING IN ${sec}s`;
+    }
+    if (elQuickSwapRow) {
+      elQuickSwapRow.hidden = Boolean(mpDogfight.active && net.roomSettings?.classRule === 'match');
     }
   }
 
@@ -708,19 +837,37 @@ function syncCombatHud() {
         const alt = Math.max(0, Math.round(physics.position.y));
         if (elCombatSpdVal) elCombatSpdVal.textContent = `SPD ${spd}m/s`;
         if (elCombatAltVal) elCombatAltVal.textContent = `ALT ${alt}m`;
-        if (elCombatAbBadge) elCombatAbBadge.hidden = physics.throttle < 0.72;
+        if (elCombatVtolBadge) {
+          elCombatVtolBadge.hidden = droneId !== 'vtol';
+          if (droneId === 'vtol') {
+            elCombatVtolBadge.textContent = physics.vtolJetMode ? 'JET' : 'HOVER';
+          }
+        }
+        if (elCombatAbBadge) {
+          elCombatAbBadge.hidden = physics.throttle < 0.72 || (droneId === 'vtol' && !physics.vtolJetMode);
+        }
+      } else if (elCombatVtolBadge) {
+        elCombatVtolBadge.hidden = true;
       }
       if (elCombatHeatLabel) {
         elCombatHeatLabel.textContent =
-          droneId === 'blackhawk' ? 'MINIGUN' : droneId === 'fighterjet' ? 'VULCAN' : 'MG HEAT';
+          droneId === 'blackhawk'
+            ? 'MINIGUN'
+            : droneId === 'warthog'
+              ? 'GAU-8'
+              : droneId === 'fighterjet' || droneId === 'vtol'
+                ? 'VULCAN'
+                : 'MG HEAT';
       }
-      const hp = Math.max(0, Math.min(100, Math.round(mpDogfight.hp)));
+      const mhp = Math.max(1, mpDogfight.maxHp || 100);
+      const hpVal = Math.max(0, Math.round(mpDogfight.hp));
+      const hpPct = Math.max(0, Math.min(100, Math.round((hpVal / mhp) * 100)));
       if (elCombatHpFill) {
-        elCombatHpFill.style.width = `${hp}%`;
+        elCombatHpFill.style.width = `${hpPct}%`;
         elCombatHpFill.style.background =
-          hp > 50 ? 'var(--green)' : hp > 25 ? 'var(--amber)' : 'var(--danger)';
+          hpPct > 50 ? 'var(--green)' : hpPct > 25 ? 'var(--amber)' : 'var(--danger)';
       }
-      if (elCombatHpVal) elCombatHpVal.textContent = String(hp);
+      if (elCombatHpVal) elCombatHpVal.textContent = String(hpVal);
       const heatPct = Math.max(0, Math.min(100, Math.round(weapons.heat)));
       if (elCombatHeatFill) {
         elCombatHeatFill.style.width = `${heatPct}%`;
@@ -728,6 +875,12 @@ function syncCombatHud() {
       }
       if (elCombatHeatVal) {
         elCombatHeatVal.textContent = weapons.overheated ? 'OVERHEAT' : `${heatPct}%`;
+      }
+      if (elCombatSecVal) {
+        elCombatSecVal.textContent = `${weapons.secName} ${weapons.secAmmo}/${weapons.secMax}`;
+      }
+      if (elCombatFlareVal) {
+        elCombatFlareVal.textContent = `FLR ${weapons.flareCharges}/3`;
       }
     }
   }
@@ -909,20 +1062,35 @@ function applyRemoteRoomState(msg) {
   if (rDf) {
     const wasActive = mpDogfight.active;
     mpDogfight.active = Boolean(rDf.active);
+    mpDogfight.subMode = rDf.subMode || 'ffa';
+    mpDogfight.botCount = rDf.botCount || 0;
+    mpDogfight.botSkill = rDf.botSkill || 'ace';
     mpDogfight.killLimit = rDf.killLimit || 10;
     mpDogfight.winnerId = rDf.winnerId || null;
+    mpDogfight.teamScores = rDf.teamScores || { blue: 0, red: 0 };
+    mpDogfight.wave = rDf.wave || 1;
+    mpDogfight.zoneIndex = rDf.zoneIndex || 0;
     mpDogfight.scores = Array.isArray(rDf.scores) ? rDf.scores : [];
     const myRow = mpDogfight.scores.find((s) => s.id === net.localId);
     if (myRow) {
       mpDogfight.hp = myRow.hp;
+      mpDogfight.maxHp = myRow.maxHp || 100;
       mpDogfight.alive = Boolean(myRow.alive);
+      mpDogfight.team = myRow.team || 'none';
+    }
+    for (const row of mpDogfight.scores) {
+      const rp = remotePilots.peers.get(row.slot);
+      if (rp) rp.team = row.team || 'none';
     }
     if (mpDogfight.active && !wasActive) {
-      mpDogfight.hp = 100;
+      soloSkirmish.active = false;
       mpDogfight.alive = true;
       mpDogfight.respawnTimer = 0;
       mpDogfight.killerName = '';
+      mpDogfight.killerId = null;
+      mpDogfight.killerPos = null;
       weapons.clear();
+      world.resetDestructibles();
       if (lobbyUI?.open) lobbyUI.close();
       if (settingsUI?.open) settingsUI.close();
       paused = false;
@@ -933,11 +1101,35 @@ function applyRemoteRoomState(msg) {
       if (rs.classRule !== 'match' && !COMBAT_DRONE_IDS.includes(settings.get('droneId'))) {
         applyDroneImmediate('gunship');
       }
+      weapons.resetCombatLoadout(settings.get('droneId'));
+      mpDogfight.maxHp = getDroneClass(settings.get('droneId')).maxHp || 100;
+      mpDogfight.hp = myRow?.hp ?? mpDogfight.maxHp;
       const activeMap = getMapDef(settings.get('mapId'));
       physics.setSpawn(getDogfightSpawn(activeMap, activeCourse));
-      race.notifyBanner('DOGFIGHT LIVE! FIRE: SPACE / CLICK / R2', 2.4);
+      if (net.isHost && mpDogfight.botCount > 0) {
+        aiPilots.spawnSquadron({
+          count: mpDogfight.botCount,
+          subMode: mpDogfight.subMode,
+          skill: mpDogfight.botSkill,
+          mapDef: activeMap,
+          wave: mpDogfight.wave || 1,
+        });
+      } else {
+        aiPilots.clear();
+      }
+      if (mpDogfight.subMode === 'koth' && activeMap.skyZones?.length) {
+        world.setSkyZone(activeMap.skyZones[mpDogfight.zoneIndex % activeMap.skyZones.length], true, 0xfacc15);
+      } else {
+        world.setSkyZone(null, false);
+      }
+      race.notifyBanner('DOGFIGHT LIVE! FIRE: SPACE | SEC: Q | FLR: E', 2.4);
     } else if (!mpDogfight.active && wasActive && !mpDogfight.winnerId) {
       resetMultiplayerDogfightState();
+    } else if (mpDogfight.active) {
+      const activeMap = getMapDef(settings.get('mapId'));
+      if (mpDogfight.subMode === 'koth' && activeMap.skyZones?.length) {
+        world.setSkyZone(activeMap.skyZones[mpDogfight.zoneIndex % activeMap.skyZones.length], true, 0xfacc15);
+      }
     }
   }
 
@@ -1026,11 +1218,21 @@ net = new MultiplayerClient({
   },
   onDogfightEvent: (ev) => {
     if (Array.isArray(ev.scores)) mpDogfight.scores = ev.scores;
+    if (ev.teamScores) mpDogfight.teamScores = ev.teamScores;
+    if (Number.isFinite(ev.zoneIndex)) {
+      mpDogfight.zoneIndex = ev.zoneIndex;
+      const activeMap = getMapDef(settings.get('mapId'));
+      if (mpDogfight.subMode === 'koth' && activeMap.skyZones?.length) {
+        world.setSkyZone(activeMap.skyZones[ev.zoneIndex % activeMap.skyZones.length], true, 0xfacc15);
+      }
+    }
     if (ev.winnerId !== undefined) {
       mpDogfight.winnerId = ev.winnerId;
       if (ev.winnerId) {
         mpDogfight.active = false;
         input.setThrottleLocked(false);
+        aiPilots.clear();
+        world.setSkyZone(null, false);
       }
     }
     if (ev.kind === 'hit') {
@@ -1044,12 +1246,8 @@ net = new MultiplayerClient({
         audio.playHitMarker(false);
       }
     } else if (ev.kind === 'kill') {
-      world.triggerCrashDebris(
-        new THREE.Vector3(ev.x || 0, ev.y || 1, ev.z || 0),
-        new THREE.Vector3(0, 3.0, 0),
-        1.0,
-        0xff4d2e
-      );
+      weapons.spawnExplosion(new THREE.Vector3(ev.x || 0, ev.y || 1, ev.z || 0), 5.5, 0xff4d2e);
+      audio.playExplosion(0.85);
       lobbyUI?.showTrickToast(ev.attackerCallsign || 'PILOT', `SHOT DOWN ${ev.targetCallsign || 'TARGET'}`, 100, '#ff5e3a');
       if (ev.attackerId === net.localId) {
         mpDogfight.hitMarkerTimer = 0.28;
@@ -1060,6 +1258,8 @@ net = new MultiplayerClient({
         mpDogfight.alive = false;
         mpDogfight.respawnTimer = 3.0;
         mpDogfight.killerName = ev.attackerCallsign || 'PILOT';
+        mpDogfight.killerId = ev.attackerId || null;
+        mpDogfight.killerPos = new THREE.Vector3(ev.x || 0, ev.y || 8, ev.z || 0);
         mpDogfight.damageFlashTimer = 0.45;
         cameraRig.addTrauma(0.95);
         audio.playCrashFx(1.0, true);
@@ -1068,8 +1268,39 @@ net = new MultiplayerClient({
         }
       }
     }
-    lobbyUI?.updateLive(0, mpRace, race.gates.length, mpDogfight);
+    lobbyUI?.updateLive(0, mpRace, race.gates.length, mpDogfight, soloSkirmish);
     syncCombatHud();
+  },
+  onCombatFx: (fx) => {
+    if (fx.kind === 'ordnance') weapons.spawnRemoteOrdnance(fx);
+    else if (fx.kind === 'flares') weapons.spawnRemoteFlares(fx);
+    else if (fx.kind === 'explosion') {
+      weapons.spawnExplosion(new THREE.Vector3(fx.x || 0, fx.y || 2, fx.z || 0), fx.radius || 5, 0xff6b2b);
+      audio.playExplosion(0.75);
+    }
+  },
+  onBotSync: (msg) => {
+    if (!net.isHost) {
+      aiPilots.applyRemoteSync(msg.bots);
+    }
+  },
+  onBotHit: (msg) => {
+    if (!net.isHost) return;
+    const res = aiPilots.applyDamage(msg.botId, msg.dmg || 20);
+    if (res?.killed && res.bot) {
+      weapons.spawnExplosion(res.bot.position, 5.5, 0xff5e3a);
+      audio.playExplosion(0.85);
+      lobbyUI?.showTrickToast(msg.attackerCallsign || 'PILOT', `SPLASHED ${res.bot.callsign}`, 100, '#38bdf8');
+      net.sendCombatFx({ kind: 'explosion', x: res.bot.position.x, y: res.bot.position.y, z: res.bot.position.z, radius: 5.5 });
+    }
+  },
+  onDestructibleHit: (msg) => {
+    const res = world.damageDestructible(msg.id, msg.dmg || 20);
+    if (res?.destroyed && res.target) {
+      weapons.spawnExplosion(res.target.pos, 7.5, 0xff6b2b);
+      audio.playExplosion(1.1);
+      lobbyUI?.showTrickToast('STRIKE', `${res.target.name} DESTROYED`, 250, '#ffaa3b');
+    }
   },
   onEvent: (ev) => {
     if (ev.kind === 'crash') {
@@ -1137,13 +1368,19 @@ lobbyUI = new LobbyUI({
       net.sendRaceStart(laps);
     }
   },
-  onStartDogfight: ({ killLimit = 10, loadout = 'open', mapId = '' } = {}) => {
+  onStartDogfight: ({ killLimit = 10, loadout = 'open', subMode = 'ffa', botCount = 0, botSkill = 'ace', mapId = '' } = {}) => {
     if (net.connected && net.isHost) {
       if (mapId) {
         courseStore.setActiveCourseId(mapId, 'official');
       }
-      net.sendDogfightStart({ killLimit, loadout, mapId });
+      net.sendDogfightStart({ killLimit, loadout, subMode, botCount, botSkill, mapId });
     }
+  },
+  onSoloSkirmish: (opts) => {
+    startSoloSkirmish(opts);
+  },
+  onStopSoloSkirmish: () => {
+    stopSoloSkirmish();
   },
   onSelectAircraft: (droneId) => {
     applyDroneImmediate(droneId);
@@ -1332,6 +1569,9 @@ function syncDroneVisuals(dt, poseSource) {
       const dir = isCoax && i % 2 === 1 ? -baseDir : baseDir;
       prop.rotation.y += dir * spinSpeed * dt;
     }
+    if (world.drone.vtolNozzle) {
+      world.drone.vtolNozzle.rotation.x = -(1 - (physics.vtolBlend || 0)) * Math.PI * 0.48;
+    }
     if (world.drone.afterburner) {
       const thr = Math.max(0, Math.min(1, poseSource.throttle || 0));
       world.drone.afterburner.visible = thr > 0.08;
@@ -1517,7 +1757,7 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v8',
+  version: 'v9',
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
@@ -1525,6 +1765,8 @@ window.__WHOOP_SIM_STATE = () => ({
   droneId: settings.get('droneId'),
   worldDroneId: world.currentDroneId || null,
   flightModel: physics.droneClass?.flightModel || 'quad',
+  vtolJetMode: Boolean(physics.vtolJetMode),
+  vtolBlend: Math.round((physics.vtolBlend || 0) * 100) / 100,
   speedMs: Math.round(physics.velocity.length() * 10) / 10,
   weatherMode: settings.get('weatherMode'),
   worldWeatherMode: world.currentWeatherMode || 'standard',
@@ -1687,6 +1929,20 @@ window.__WHOOP_SIM_STATE = () => ({
   setFireForTest: (firing) => {
     input.testFireHeld = Boolean(firing);
   },
+  triggerSecondaryForTest: () => {
+    input.testSecondaryTrigger = true;
+  },
+  triggerFlaresForTest: () => {
+    input.testFlareTrigger = true;
+  },
+  toggleVtolForTest: () => {
+    input.testVtolToggle = true;
+  },
+  setHpForTest: (hp) => {
+    mpDogfight.hp = Math.max(0, Math.min(mpDogfight.maxHp || 140, Number(hp)));
+  },
+  startSoloSkirmish: (opts) => startSoloSkirmish(opts),
+  stopSoloSkirmish: () => stopSoloSkirmish(),
   setPoseForTest: (x, y, z, yawRad = 0) => {
     physics.position.set(x, y, z);
     physics.prevPosition.set(x, y, z);
@@ -1699,6 +1955,34 @@ window.__WHOOP_SIM_STATE = () => ({
     overheated: weapons.overheated,
     activeBullets: weapons.activeBullets,
     shotsFired: weapons.shotsFired,
+    secName: weapons.secName,
+    secAmmo: weapons.secAmmo,
+    secMax: weapons.secMax,
+    flareCharges: weapons.flareCharges,
+    lockProgress: Math.round(weapons.lockProgress * 100) / 100,
+    lockedTargetId: weapons.locked ? weapons.lockTargetId : null,
+  },
+  destructiblesAlive: world.destructibles.filter((d) => d.alive).length,
+  destructiblesTotal: world.destructibles.length,
+  repairing: mpDogfight.repairing,
+  aiSkirmish: {
+    active: soloSkirmish.active,
+    subMode: soloSkirmish.subMode,
+    wave: soloSkirmish.wave,
+    kills: soloSkirmish.kills,
+    deaths: soloSkirmish.deaths,
+    botsCount: aiPilots.bots.length,
+    botsAlive: aiPilots.bots.filter((b) => b.alive).length,
+    bots: aiPilots.bots.map((b) => ({
+      id: b.id,
+      callsign: b.callsign,
+      droneId: b.droneId,
+      hp: b.hp,
+      alive: b.alive,
+      x: Math.round(b.position.x * 10) / 10,
+      y: Math.round(b.position.y * 10) / 10,
+      z: Math.round(b.position.z * 10) / 10,
+    })),
   },
   multiplayer: {
     connected: net.connected,
@@ -1714,10 +1998,14 @@ window.__WHOOP_SIM_STATE = () => ({
     lobbyOpen: Boolean(lobbyUI?.open),
     dogfight: {
       active: mpDogfight.active,
+      subMode: mpDogfight.subMode,
       killLimit: mpDogfight.killLimit,
       winnerId: mpDogfight.winnerId,
       hp: mpDogfight.hp,
+      maxHp: mpDogfight.maxHp,
       alive: mpDogfight.alive,
+      team: mpDogfight.team,
+      teamScores: mpDogfight.teamScores,
       respawnTimer: Math.round(mpDogfight.respawnTimer * 10) / 10,
       scores: mpDogfight.scores,
     },
@@ -1842,14 +2130,26 @@ function animate(now) {
 
     // Cinematic Menu Idle Orbit behind Pause, Settings, and Lobby!
     world.updateAtmosphere(frameDt * 0.65);
-    if (net.connected) {
+    if (net.connected || soloSkirmish.active) {
       remotePilots.update(frameDt, physics.position);
-      lobbyUI.updateLive(frameDt, mpRace, race.gates.length, mpDogfight);
+      lobbyUI.updateLive(frameDt, mpRace, race.gates.length, mpDogfight, soloSkirmish);
     }
     cameraRig.updateMenuOrbit(frameDt, world.drone?.group);
     audio.update({ throttle: 0, speed: 0, angSpeed: 0, windIntensity: 0, paused: true, crashed: false, dt: frameDt });
   } else {
     if (actions.toggleMode) physics.toggleMode();
+    if (actions.toggleVtol && physics.droneClass?.flightModel === 'vtol') {
+      const isJetNow = physics.toggleVtolMode();
+      race.notifyBanner(isJetNow ? 'VTOL: JET FLIGHT' : 'VTOL: HOVER MODE', 1.4);
+    }
+    if (actions.quickSwapIndex >= 0 && actions.quickSwapIndex < COMBAT_DRONE_IDS.length) {
+      const swapId = COMBAT_DRONE_IDS[actions.quickSwapIndex];
+      const matchLocked = mpDogfight.active && net.roomSettings?.classRule === 'match';
+      if (!matchLocked && (mpDogfight.active || soloSkirmish.active || COMBAT_DRONE_IDS.includes(settings.get('droneId')))) {
+        applyDroneImmediate(swapId);
+        race.notifyBanner(`AIRCRAFT: ${getDroneClass(swapId).shortName}`, 1.2);
+      }
+    }
     if (actions.toggleCamera) cameraRig.cycleMode(physics.position);
     if (actions.resetPad) handleResetPad();
     if (actions.restartCourse) handleRestartCourse();
@@ -1944,24 +2244,88 @@ function animate(now) {
     if (mpDogfight.damageFlashTimer > 0) {
       mpDogfight.damageFlashTimer = Math.max(0, mpDogfight.damageFlashTimer - frameDt);
     }
-    if (mpDogfight.active && !mpDogfight.alive && !mpDogfight.winnerId) {
+    const combatActive = mpDogfight.active || soloSkirmish.active;
+    if (combatActive && !mpDogfight.alive && !mpDogfight.winnerId) {
       mpDogfight.respawnTimer = Math.max(0, mpDogfight.respawnTimer - frameDt);
       if (mpDogfight.respawnTimer === 0) {
         mpDogfight.alive = true;
-        mpDogfight.hp = 100;
+        const mhp = getDroneClass(settings.get('droneId')).maxHp || 100;
+        mpDogfight.maxHp = mhp;
+        mpDogfight.hp = mhp;
         input.setThrottleLocked(false);
         const activeMap = getMapDef(settings.get('mapId'));
         physics.setSpawn(getDogfightSpawn(activeMap, activeCourse));
-        net.sendDogfightRespawn();
+        if (net.connected && mpDogfight.active) net.sendDogfightRespawn();
       }
     }
 
     const activeDroneId = settings.get('droneId');
+    const isCombatDrone = COMBAT_DRONE_IDS.includes(activeDroneId);
     const weaponEnabled =
-      (COMBAT_DRONE_IDS.includes(activeDroneId) || mpDogfight.active) &&
+      (isCombatDrone || combatActive) &&
       mpDogfight.alive &&
       mpRace.phase !== 'countdown';
     const localFiringNow = Boolean(weaponEnabled && control.fire && !weapons.overheated);
+    const localSmoking = Boolean(combatActive && mpDogfight.alive && mpDogfight.hp <= (mpDogfight.maxHp || 100) * 0.45);
+
+    if (localSmoking) {
+      mpDogfight.smokeTimer += frameDt;
+      if (mpDogfight.smokeTimer >= 0.08) {
+        mpDogfight.smokeTimer = 0;
+        weapons.spawnSmokePuff(physics.position.x, physics.position.y, physics.position.z, 0, 1.4, 0, 0.7, 2.2, 0x646a73, 0.7);
+      }
+    }
+
+    if (actions.fireSecondary) {
+      const firedSec = weapons.fireSecondary({
+        enabled: weaponEnabled,
+        droneId: activeDroneId,
+        physics,
+        cameraTiltDeg: settings.get('cameraTilt'),
+        ownerId: net.connected ? net.localId : 'local',
+        onSpawnNet: (fx) => {
+          if (net.connected && mpDogfight.active) net.sendCombatFx(fx);
+        },
+      });
+      if (firedSec) cameraRig.addTrauma(0.18);
+    }
+
+    if (actions.deployFlares) {
+      const deployed = weapons.deployFlares({
+        enabled: isCombatDrone || combatActive,
+        physics,
+        onSpawnNet: (fx) => {
+          if (net.connected && mpDogfight.active) net.sendCombatFx(fx);
+        },
+      });
+      if (deployed) race.notifyBanner('FLARES DEPLOYED', 0.9);
+    }
+
+    const activeMap = getMapDef(settings.get('mapId'));
+    let isRepairingNow = false;
+    if ((isCombatDrone || combatActive) && mpDogfight.alive && !mpDogfight.winnerId && world.repairPads.length > 0 && physics.velocity.length() < 12) {
+      for (let i = 0; i < world.repairPads.length; i += 1) {
+        const pad = world.repairPads[i];
+        const horiz = Math.hypot(physics.position.x - pad.pos.x, physics.position.z - pad.pos.z);
+        if (horiz <= pad.radius && Math.abs(physics.position.y - pad.pos.y) < 5.0) {
+          isRepairingNow = true;
+          const mhp = mpDogfight.maxHp || getDroneClass(activeDroneId).maxHp || 100;
+          if (mpDogfight.hp < mhp) {
+            mpDogfight.hp = Math.min(mhp, mpDogfight.hp + 25 * frameDt);
+          }
+          weapons.restockAll();
+          if (net.connected && mpDogfight.active) {
+            mpDogfight.repairSyncTimer += frameDt;
+            if (mpDogfight.repairSyncTimer >= 0.45) {
+              mpDogfight.repairSyncTimer = 0;
+              net.sendDogfightRepair(Math.round(mpDogfight.hp));
+            }
+          }
+          break;
+        }
+      }
+    }
+    mpDogfight.repairing = isRepairingNow;
 
     if (net.connected) {
       if (mpRace.phase === 'countdown') {
@@ -1980,12 +2344,92 @@ function animate(now) {
           sendLocalRaceProgress(false, 0, 0);
         }
       }
-      net.sendPose(frameDt, physics, activeDroneId, mpRace.phase === 'racing', localFiringNow);
-      const prox = remotePilots.update(frameDt, physics.position);
+      net.sendPose(frameDt, physics, activeDroneId, mpRace.phase === 'racing', localFiringNow, localSmoking);
+      const prox = remotePilots.update(frameDt, physics.position, {
+        onSmoke: (pos) => weapons.spawnSmokePuff(pos.x, pos.y, pos.z, 0, 1.3, 0, 0.75, 2.3, 0x5c626b, 0.75),
+        onFlyby: (_d, spd) => audio.playDopplerFlyby(Math.min(1, spd / 65)),
+      });
       audio.updateRemoteProximity(prox.nearestDist, prox.nearestThrottle, prox.visibleCount > 0);
-      lobbyUI.updateLive(frameDt, mpRace, race.gates.length, mpDogfight);
+      lobbyUI.updateLive(frameDt, mpRace, race.gates.length, mpDogfight, soloSkirmish);
     } else {
       audio.updateRemoteProximity(999, 0, false);
+      if (soloSkirmish.active) {
+        lobbyUI.updateLive(frameDt, mpRace, race.gates.length, mpDogfight, soloSkirmish);
+      }
+    }
+
+    const remoteTargets = net.connected ? remotePilots.getCombatTargets() : [];
+    const botTargets = aiPilots.active ? aiPilots.getCombatTargets() : [];
+    if (aiPilots.active) {
+      const potentialTargets = [
+        {
+          id: net.connected ? net.localId : 'local',
+          isLocalPlayer: true,
+          team: mpDogfight.active ? mpDogfight.team : 'blue',
+          alive: mpDogfight.alive,
+          position: physics.position,
+        },
+        ...remoteTargets,
+        ...botTargets,
+      ];
+      aiPilots.update(frameDt, {
+        isHostAuthority: !net.connected || net.isHost,
+        mapDef: activeMap,
+        colliders: world.colliders,
+        potentialTargets,
+        weapons,
+        onBotVisualRound: (bot, wCfg) => {
+          weapons._spawnRound(bot.position, bot.quaternion, 0, Math.random() < 0.5 ? -1 : 1, false, wCfg || {}, 0);
+        },
+        onSmoke: (pos) => weapons.spawnSmokePuff(pos.x, pos.y, pos.z, 0, 1.2, 0, 0.7, 2.1, 0x5c626b, 0.65),
+        onBotShotPlayer: (bot, dmg) => {
+          if (!soloSkirmish.active && !mpDogfight.active) return;
+          if (!mpDogfight.alive) return;
+          mpDogfight.hp = Math.max(0, mpDogfight.hp - dmg);
+          mpDogfight.damageFlashTimer = 0.25;
+          cameraRig.addTrauma(0.4);
+          audio.playDamageImpact();
+          if (mpDogfight.hp <= 0) {
+            mpDogfight.alive = false;
+            mpDogfight.respawnTimer = 3.0;
+            mpDogfight.killerName = bot.callsign;
+            mpDogfight.killerId = bot.id;
+            mpDogfight.killerPos = bot.position.clone();
+            soloSkirmish.deaths += 1;
+            input.setThrottleLocked(true);
+            audio.playCrashFx(1.0, true);
+          }
+        },
+      });
+      if (net.connected && net.isHost) {
+        mpDogfight.botSyncTimer += frameDt;
+        if (mpDogfight.botSyncTimer >= 0.1) {
+          mpDogfight.botSyncTimer = 0;
+          net.sendBotSync(aiPilots.serializeSync());
+        }
+      }
+      if ((mpDogfight.subMode === 'coop' || soloSkirmish.subMode === 'coop') && (!net.connected || net.isHost) && aiPilots.allDead()) {
+        const nextWave = aiPilots.advanceCoopWave(activeMap);
+        mpDogfight.wave = nextWave;
+        soloSkirmish.wave = nextWave;
+        race.notifyBanner(`WAVE ${nextWave} INBOUND!`, 2.4);
+      }
+    }
+
+    if ((mpDogfight.subMode === 'koth' && mpDogfight.active || soloSkirmish.active && soloSkirmish.subMode === 'koth') && mpDogfight.alive && activeMap.skyZones?.length) {
+      const zDef = activeMap.skyZones[mpDogfight.zoneIndex % activeMap.skyZones.length];
+      const dz = Math.hypot(physics.position.x - zDef.pos[0], physics.position.y - zDef.pos[1], physics.position.z - zDef.pos[2]);
+      if (dz <= (zDef.radius || 22)) {
+        mpDogfight.kothAccum += frameDt;
+        if (mpDogfight.kothAccum >= 1.0) {
+          mpDogfight.kothAccum -= 1.0;
+          if (net.connected && mpDogfight.active) net.sendKothScore(1);
+          else {
+            soloSkirmish.kills += 1;
+            mpDogfight.zoneIndex = (mpDogfight.zoneIndex + 1) % activeMap.skyZones.length;
+          }
+        }
+      }
     }
 
     const wRes = weapons.update(frameDt, {
@@ -1994,17 +2438,67 @@ function animate(now) {
       droneId: activeDroneId,
       physics,
       cameraTiltDeg: settings.get('cameraTilt'),
-      remoteTargets: net.connected ? remotePilots.getCombatTargets() : [],
+      remoteTargets,
+      botTargets,
+      destructibles: world.destructibles,
+      localTeam: mpDogfight.active ? mpDogfight.team : soloSkirmish.active ? 'blue' : 'none',
       colliders: world.colliders,
       onHitRemote: (hit) => {
         if (net.connected && mpDogfight.active) {
           net.sendDogfightHit(hit);
         }
       },
+      onHitBot: (hit) => {
+        mpDogfight.hitMarkerTimer = 0.16;
+        audio.playHitMarker(false);
+        if (net.connected && !net.isHost) {
+          net.sendBotHit(hit);
+          return;
+        }
+        const res = aiPilots.applyDamage(hit.botId, hit.dmg);
+        if (res?.killed && res.bot) {
+          mpDogfight.hitMarkerTimer = 0.28;
+          audio.playHitMarker(true);
+          weapons.spawnExplosion(res.bot.position, 5.5, 0xff5e3a);
+          audio.playExplosion(0.85);
+          if (soloSkirmish.active) soloSkirmish.kills += 1;
+          lobbyUI?.showTrickToast(settings.get('pilotCallsign'), `SPLASHED ${res.bot.callsign}`, 100, '#38bdf8');
+          if (net.connected) {
+            net.sendCombatFx({ kind: 'explosion', x: res.bot.position.x, y: res.bot.position.y, z: res.bot.position.z, radius: 5.5 });
+          }
+        }
+      },
+      onHitDestructible: (hit) => {
+        mpDogfight.hitMarkerTimer = 0.16;
+        audio.playHitMarker(false);
+        const res = world.damageDestructible(hit.id, hit.dmg);
+        if (res?.destroyed && res.target) {
+          weapons.spawnExplosion(res.target.pos, 7.5, 0xff6b2b);
+          audio.playExplosion(1.1);
+          lobbyUI?.showTrickToast('STRIKE', `${res.target.name} DESTROYED`, 250, '#ffaa3b');
+        }
+        if (net.connected && mpDogfight.active) {
+          net.sendDestructibleHit({ id: hit.id, dmg: hit.dmg, destroyed: Boolean(res?.destroyed) });
+        }
+      },
+      onSplashExplosion: (exp) => {
+        if (net.connected && mpDogfight.active) {
+          net.sendCombatFx({ kind: 'explosion', ...exp });
+        }
+      },
     });
     if (wRes.firedNow) {
       cameraRig.addTrauma(0.07);
     }
+
+    audio.updateCombatTones({
+      active: isCombatDrone || combatActive,
+      lockProgress: weapons.lockProgress,
+      locked: weapons.locked,
+      missileIncoming: weapons.incomingMissileThreat,
+      dt: frameDt,
+    });
+
     const atmEv = world.updateAtmosphere(frameDt);
     if (atmEv?.lightningTriggered) audio.playThunderRumble();
     world.updateActiveGateProximity(physics.position, race.pulsePhase);
@@ -2021,7 +2515,31 @@ function animate(now) {
       dt: frameDt,
     });
 
-    cameraRig.update(frameDt, physics, world.drone?.group);
+    if (combatActive && !mpDogfight.alive && !mpDogfight.winnerId) {
+      let targetPos = mpDogfight.killerPos;
+      if (mpDogfight.killerId) {
+        for (const p of remotePilots.peers.values()) {
+          if (p.id === mpDogfight.killerId && p.visual?.root?.visible) {
+            targetPos = p.worldPos;
+            break;
+          }
+        }
+        for (const b of aiPilots.bots) {
+          if (b.id === mpDogfight.killerId && b.alive) {
+            targetPos = b.position;
+            break;
+          }
+        }
+      }
+      if (targetPos) {
+        cameraRig.camera.position.set(targetPos.x + 6, Math.max(4, targetPos.y + 2.8), targetPos.z + 7);
+        cameraRig.camera.lookAt(targetPos);
+      } else {
+        cameraRig.update(frameDt, physics, world.drone?.group);
+      }
+    } else {
+      cameraRig.update(frameDt, physics, world.drone?.group);
+    }
   }
 
   hud.update({
@@ -2058,6 +2576,48 @@ function animate(now) {
   });
 
   syncCombatHud();
+  const activeDroneIdHud = settings.get('droneId');
+  const showAvionics =
+    !paused &&
+    !settingsUI?.open &&
+    !lobbyUI?.open &&
+    !photoMode &&
+    !editor?.active &&
+    !replay.active &&
+    mpDogfight.alive &&
+    (COMBAT_DRONE_IDS.includes(activeDroneIdHud) || mpDogfight.active || soloSkirmish.active);
+  if (showAvionics) {
+    const activeMapHud = getMapDef(settings.get('mapId'));
+    const allTgts = [
+      ...(net.connected ? remotePilots.getCombatTargets() : []),
+      ...(aiPilots.active ? aiPilots.getCombatTargets() : []),
+    ];
+    const activeOrdnanceList = weapons.ordnance.filter((o) => o.active);
+    const skyZoneHud =
+      (mpDogfight.subMode === 'koth' || soloSkirmish.subMode === 'koth') && activeMapHud.skyZones?.length
+        ? activeMapHud.skyZones[mpDogfight.zoneIndex % activeMapHud.skyZones.length]
+        : null;
+    avionics.update({
+      visible: true,
+      camera: cameraRig.camera,
+      physics,
+      bulletSpeed: getDroneClass(activeDroneIdHud).weapon?.bulletSpeed || 90,
+      targets: allTgts,
+      lockTargetId: weapons.lockTargetId,
+      lockProgress: weapons.lockProgress,
+      locked: weapons.locked,
+      missiles: activeOrdnanceList,
+      destructibles: world.destructibles,
+      repairPads: world.repairPads,
+      skyZone: skyZoneHud,
+      repairing: mpDogfight.repairing,
+      missileIncoming: weapons.incomingMissileThreat,
+      damageFlash: mpDogfight.damageFlashTimer,
+      localTeam: mpDogfight.active ? mpDogfight.team : soloSkirmish.active ? 'blue' : 'none',
+    });
+  } else {
+    avionics.update({ visible: false });
+  }
   renderer.render(scene, cameraRig.camera);
 }
 

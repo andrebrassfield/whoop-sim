@@ -42,6 +42,8 @@ export class DronePhysics {
     };
 
     this.mode = 'angle';
+    this.vtolJetMode = false;
+    this.vtolBlend = 0;
 
     this.position = new THREE.Vector3();
     this.prevPosition = new THREE.Vector3();
@@ -108,6 +110,8 @@ export class DronePhysics {
     this._fwd = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._force = new THREE.Vector3();
+    this._quadForce = new THREE.Vector3();
+    this._jetForce = new THREE.Vector3();
     this._airVel = new THREE.Vector3();
     this._windVec = new THREE.Vector3();
     this._targetRates = new THREE.Vector3();
@@ -175,6 +179,19 @@ export class DronePhysics {
     return this.mode;
   }
 
+  toggleVtolMode() {
+    if (this.droneClass.flightModel !== 'vtol') return false;
+    this.vtolJetMode = !this.vtolJetMode;
+    if (this.vtolJetMode) {
+      this._fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
+      const fwdSpd = this.velocity.dot(this._fwd);
+      if (fwdSpd < 24) {
+        this.velocity.addScaledVector(this._fwd, 24 - fwdSpd);
+      }
+    }
+    return this.vtolJetMode;
+  }
+
   resetToPad() {
     this.respawnAtPose(this.spawn, true);
   }
@@ -182,6 +199,8 @@ export class DronePhysics {
   respawnAtPose(pose, refreshBattery = false) {
     const p = pose || this.spawn;
     const r = this.droneClass.radius;
+    this.vtolJetMode = false;
+    this.vtolBlend = 0;
     const isJet = this.droneClass.flightModel === 'jet' && this.droneClass.jet;
     const baseY = Number.isFinite(p.y) ? p.y : 0;
     const spawnY = isJet
@@ -579,7 +598,46 @@ export class DronePhysics {
     this._airVel.subVectors(this.velocity, this._windVec);
     const airSpeed = this._airVel.length();
 
-    if (cls.flightModel === 'jet' && cls.jet) {
+    if (cls.flightModel === 'vtol' && cls.jet) {
+      const targetBlend = this.vtolJetMode ? 1 : 0;
+      const stepBlend = 1.8 * dt;
+      if (Math.abs(targetBlend - this.vtolBlend) <= stepBlend) {
+        this.vtolBlend = targetBlend;
+      } else {
+        this.vtolBlend += Math.sign(targetBlend - this.vtolBlend) * stepBlend;
+      }
+
+      // Quad hover component
+      this._quadForce.set(0, -PHYSICS.gravity, 0);
+      this._quadForce.addScaledVector(this._up, thrustAccel);
+      const dragFactor = cls.linearDrag + cls.quadraticDrag * airSpeed;
+      this._quadForce.addScaledVector(this._airVel, -dragFactor);
+
+      // Forward jet component
+      const jet = cls.jet;
+      this._fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
+      this._right.set(1, 0, 0).applyQuaternion(this.quaternion);
+      const vFwd = this._airVel.dot(this._fwd);
+      const vRight = this._airVel.dot(this._right);
+      const vUp = this._airVel.dot(this._up);
+      this._jetForce.set(0, -PHYSICS.gravity, 0);
+      if (!this.crashed) {
+        const thrustAccelJet =
+          jet.thrustMinAccel + this.throttle * (jet.thrustMaxAccel - jet.thrustMinAccel);
+        this._jetForce.addScaledVector(this._fwd, thrustAccelJet);
+        if (vFwd < jet.minSpeed) {
+          this._jetForce.addScaledVector(this._fwd, (jet.minSpeed - vFwd) * 2.2);
+        }
+        const liftAccel = Math.min(PHYSICS.gravity * 1.15, Math.max(0, vFwd) * jet.liftPerSpeed);
+        this._jetForce.addScaledVector(this._up, liftAccel);
+        this._jetForce.addScaledVector(this._right, -vRight * jet.lateralDamp);
+        this._jetForce.addScaledVector(this._up, -vUp * jet.verticalDamp);
+      }
+      const fwdDrag = (0.12 + 0.008 * Math.abs(vFwd)) * vFwd;
+      this._jetForce.addScaledVector(this._fwd, -fwdDrag);
+
+      this._force.copy(this._quadForce).lerp(this._jetForce, this.vtolBlend);
+    } else if (cls.flightModel === 'jet' && cls.jet) {
       const jet = cls.jet;
       this._fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
       this._right.set(1, 0, 0).applyQuaternion(this.quaternion);
@@ -680,7 +738,7 @@ export class DronePhysics {
       this._stepImpact = Math.max(this._stepImpact, strength);
     }
 
-    if (isOuterBound && cls.flightModel === 'jet') {
+    if (isOuterBound && (cls.flightModel === 'jet' || (cls.flightModel === 'vtol' && this.vtolBlend > 0.5))) {
       return;
     }
 

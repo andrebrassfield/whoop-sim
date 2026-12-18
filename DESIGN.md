@@ -1,9 +1,16 @@
-# Whoop Sim v8 Design
+# Whoop Sim v9 Design
 
 ## Overview
-Whoop Sim v8 is a zero-dependency, offline-first browser FPV, combat helicopter, and aerodynamic jet simulator for macOS and Windows (Chrome, Edge, Safari, Firefox) built on vendored Three.js ES modules (r187), W3C Gamepad API, optional local WebHID fallback for DJI FPV controllers, and optional WebSocket multiplayer lobbies. Solo flight makes zero runtime network calls and preserves the v6/v7 47 draw-call Fast-tier baseline on Neon Bando. The bundled local servers (`serve.py`, `serve.ps1`) send `Cache-Control: no-store` so the browser always runs the version on disk.
+Whoop Sim v9 extends Whoop Sim v8 into a full combined-arms FPV/air-combat simulator while preserving zero-dependency, offline-first execution and the `47` draw-call / `3,744` triangle Fast-tier solo baseline on Neon Bando.
 
-## Module Layout
+## v9 Modules & Additions
+- `src/config.js` & `src/settings.js`: 10 aircraft classes (`warthog` A-10 with `maxHp: 140` + GAU-8, `vtol` F-35B with `flightModel: 'vtol'`), `secondary` ordnance specs (`sidewinder`, `hydra`, `flak`), `botCount`/`botSkill`, and `whoop_sim_v9_settings` storage migration.
+- `src/physics.js` & `src/input.js`: Smooth hover-to-jet force blending (`toggleVtolMode()`, `vtolBlend`) alongside `KeyQ` / `KeyE` / `KeyX` / `Digit2-6`, Right/Middle click, and `L2`/`L3`/`R3`/`DPAD_LEFT` bindings.
+- `src/maps.js`, `src/geo.js`, & `src/world.js`: 10 maps including `carrier-fjord` (`320x280x110m` CVN-78 Carrier Strike), `repairPads`, shootable `destructibles`, lazy `skyZoneMesh`, articulated `vtolNozzle`, and twin-engine `warthog`.
+- `src/weapons.js`, `src/audio.js`, & `src/avionics.js`: Pooled `ordnanceMesh`, `flareMesh`, and `fxPuffMesh` (all `visible = false` when idle), Sidewinder lock + flare spoofing, `gau8` BRRRRRRT + Doppler flyby audio + lock tones, and zero-draw-call 2D `<canvas id="combat-avionics-canvas">` tactical avionics.
+- `src/ai_pilots.js`, `relay/src/worker.js`, `relay/local_relay.mjs`, `src/net.js`, `src/lobby_ui.js`, & `src/main.js`: Smart 3D AI squadron (`AiPilotsManager`) with obstacle avoidance, Solo Skirmish & synced host-authority bots, FFA / TDM / Co-Op Waves / King of the Sky modes, 3s Killcam + Quick-Swap (`2-6`), Repair/Rearm pads, and `window.__WHOOP_SIM_STATE` (`version: 'v9'`).
+
+## Prior Architecture (v8/v7/v6)
 - `index.html`: Entry page with local Three.js import map, FPV static/glitch canvas overlay, telemetry HUD, combat HP/heat/jet-telemetry HUD + WW2/Jet HUD reticle, Lobby modal with quick aircraft selector & Combat Loadout selector, Freestyle combo feed, Blackbox Telemetry OSD, Flight School card, Pause overlay, Settings modal, Track Editor HUD, Replay scrub-bar HUD, and Photo Mode controls.
 - `serve.py` / `serve.ps1`: Stdlib static servers (Python 3 / PowerShell 5.1 HttpListener) bound to loopback, first free port from 4173, correct MIME types, `Cache-Control: no-store` on every response, auto-open the default browser. `serve.bat` wraps `serve.ps1` for double-click launch on Windows.
 - `src/config.js`: Fixed 120 Hz physics constants, seven aircraft classes (`whoop` 1S, `toothpick` 4S, `fiveinch` 6S, `seveninch` 4S, `x8cine` 6S, `gunship` WW2 X8, `blackhawk` UH-60, `fighterjet` F-22 Raptor with `flightModel: 'jet'`), per-class weapon profiles (`COMBAT_DRONE_IDS`), class medal multipliers, Betaflight Actual Rates presets, and default settings.

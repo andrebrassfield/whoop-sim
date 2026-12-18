@@ -1,6 +1,6 @@
-# Whoop Sim v8
+# Whoop Sim v9
 
-Local, offline-first browser FPV, rotorcraft, and combat jet simulator for macOS and Windows (Chrome, Edge, Safari, Firefox), with drop-in multiplayer lobbies and mixed-aircraft PvP dogfighting. Built with vendored Three.js (r187), zero client npm dependencies, zero build step, and zero runtime network calls in solo flight. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
+Local, offline-first browser FPV, rotorcraft, VTOL, and combined-arms combat simulator for macOS and Windows (Chrome, Edge, Safari, Firefox), with drop-in multiplayer lobbies and AI squadrons. Built with vendored Three.js (r187), zero client npm dependencies, zero build step, and zero runtime network calls in solo flight. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
 ## Play It Now (No Download)
 
@@ -50,6 +50,19 @@ No installs, no admin rights, and no build step required.
   3. Plug the USB-C cable into your PC, then **power on the controller** (short press, then press and hold until the battery LEDs chime on).
   4. Open **Settings** (`O` or `Tab`) -> **Controller** and run the **Bind Sticks Wizard** to map and save your sticks.
   5. If the controller does not appear in the gamepad list (or axes stay stuck in Chrome/Edge), click **Connect DJI (WebHID 0x2ca3)** in Chrome or Edge and select the DJI device in the browser prompt.
+
+## What Is New in v9
+
+- **Two New Combat Aircraft (5 Combat Classes / 10 Aircraft Total)**:
+  - **A-10 Warthog (`warthog`)**: Twin-turbofan close-air-support brawler (`140 HP`, slow `16-64 m/s` canyon turn envelope, **GAU-8 30mm rotary cannon** with BRRRRRRT audio synthesis, and Hydra 70 rocket salvoes).
+  - **F-35B VTOL Jump Jet (`vtol`)**: Vectored-thrust jump jet blending `quad` hover physics and `jet` forward flight mid-air (`KeyX` / `R3`) with tilting rear exhaust nozzle, 20mm Vulcan cannon, and AIM-9X Sidewinders.
+- **Secondary Ordnance, Lock-On Missiles, & IR Flares**:
+  - **`KeyQ` / Right-Click / `L2`**: Fires **AIM-9M/9X** homing Sidewinders (1.15s reticle lock growl -> `LOCK`), **Hydra 70** twin rocket pods (splash blast), or **40mm Proximity Flak**.
+  - **`KeyE` / Middle-Click / `L3` / D-pad Left**: Launches 8 blazing magnesium **IR Countermeasure Flares** (`3` recharging charges) that decoy incoming homing missiles.
+- **Combat Avionics Overlay (`src/avionics.js`)**: Zero-draw-call 2D canvas HUD featuring predictive gun lead pippers, Sidewinder lock brackets, off-screen directional chevrons with altitude delta, top-right Tactical Air-Combat Radar, directional damage arcs, and missile/repair alerts.
+- **Glacier Fjord & Carrier Strike (`carrier-fjord`)**: Massive `320x280x110m` arctic sea & alpine fjord map featuring a `135m` CVN-78 Nimitz Aircraft Carrier with fly-through hangar bay & deck markings, Escort Frigate, Offshore Oil Rig, twin glacier sea caves, 20 gates, and `Arctic Squall` alternate weather.
+- **Destructibles, Touch-and-Go Repair Pads, 3s Killcam & Quick-Swap**: Shootable Fuel Silos, Radar Domes, and SAM Batteries on `iron-mesa` and `carrier-fjord`, live `H` / Flight Deck repair (`+25 HP/s`) + rearm pads, 3s Killcam camera tracking your killer, and instant Quick-Swap (`2`-`6` or banner buttons).
+- **AI Bot Squadron & 4 Combat Modes**: Launch **Solo AI Skirmish** offline or add `0-6` synced AI bots (`Rookie`, `Ace`, `Top Gun`) across **Free-For-All**, **Team Dogfight (Blue vs Red)**, **Co-Op Wave Assault**, and **King of the Sky** capture zones.
 
 ## What Is New in v8
 

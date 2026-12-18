@@ -1,10 +1,11 @@
-// Persistent settings manager backed by localStorage (v8, auto-migrating v7/v6/v5/v4/v3/v2 values).
-// Defaults keep v1-v4 proven Whoop values while supporting 8 aircraft classes, 9 maps,
+// Persistent settings manager backed by localStorage (v9, auto-migrating v8/v7/v6/v5/v4/v3/v2 values).
+// Defaults keep v1-v4 proven Whoop values while supporting 10 aircraft classes, 10 maps,
 // Fast/Full graphics tiers, outdoor alternate weather, wind toggle, motor lag,
-// Betaflight rates presets, toggleable flight HUD, Blackbox telemetry OSD, and multiplayer profile.
+// Betaflight rates presets, toggleable flight HUD, Blackbox telemetry OSD, and multiplayer/AI settings.
 
 import { DEFAULT_SETTINGS, DRONE_CLASSES, PILOT_COLORS, RATES_PRESETS, getDroneClass } from './config.js';
 
+const STORAGE_KEY_V9 = 'whoop_sim_v9_settings';
 const STORAGE_KEY_V8 = 'whoop_sim_v8_settings';
 const STORAGE_KEY_V7 = 'whoop_sim_v7_settings';
 const STORAGE_KEY_V6 = 'whoop_sim_v6_settings';
@@ -29,6 +30,7 @@ export class SettingsManager {
       'red-rock-canyon',
       'metro-subway',
       'iron-mesa',
+      'carrier-fjord',
     ]
   ) {
     this.validMapIds = new Set(validMapIds);
@@ -39,10 +41,12 @@ export class SettingsManager {
   _load() {
     const out = { ...DEFAULT_SETTINGS };
     try {
-      const rawV8 = window.localStorage.getItem(STORAGE_KEY_V8);
-      const rawV7 = !rawV8 && window.localStorage.getItem(STORAGE_KEY_V7);
-      const rawV6 = !rawV8 && !rawV7 && window.localStorage.getItem(STORAGE_KEY_V6);
+      const rawV9 = window.localStorage.getItem(STORAGE_KEY_V9);
+      const rawV8 = !rawV9 && window.localStorage.getItem(STORAGE_KEY_V8);
+      const rawV7 = !rawV9 && !rawV8 && window.localStorage.getItem(STORAGE_KEY_V7);
+      const rawV6 = !rawV9 && !rawV8 && !rawV7 && window.localStorage.getItem(STORAGE_KEY_V6);
       const rawLegacy =
+        !rawV9 &&
         !rawV8 &&
         !rawV7 &&
         !rawV6 &&
@@ -50,7 +54,7 @@ export class SettingsManager {
           window.localStorage.getItem(STORAGE_KEY_V4) ||
           window.localStorage.getItem(STORAGE_KEY_V3) ||
           window.localStorage.getItem(STORAGE_KEY_V2));
-      const raw = rawV8 || rawV7 || rawV6 || rawLegacy;
+      const raw = rawV9 || rawV8 || rawV7 || rawV6 || rawLegacy;
       if (!raw) return out;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return out;
@@ -147,7 +151,14 @@ export class SettingsManager {
         }
       }
 
-      if (rawV8 || rawV7 || rawV6) {
+      if (Number.isFinite(parsed.botCount)) {
+        out.botCount = clamp(Math.round(parsed.botCount), 0, 6);
+      }
+      if (['rookie', 'ace', 'topgun'].includes(parsed.botSkill)) {
+        out.botSkill = parsed.botSkill;
+      }
+
+      if (rawV9 || rawV8 || rawV7 || rawV6) {
         if (parsed.graphicsTier === 'fast' || parsed.graphicsTier === 'full') {
           out.graphicsTier = parsed.graphicsTier;
         }
@@ -157,15 +168,15 @@ export class SettingsManager {
         if (typeof parsed.blackboxOsdEnabled === 'boolean') {
           out.blackboxOsdEnabled = parsed.blackboxOsdEnabled;
         }
-        if (rawV7 || rawV6) {
-          window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(out));
+        if (rawV8 || rawV7 || rawV6) {
+          window.localStorage.setItem(STORAGE_KEY_V9, JSON.stringify(out));
         }
       } else if (rawLegacy) {
-        // Fast wins once on v5/v4/v3/v2 -> v8 migration; subsequent v8 edits stick.
+        // Fast wins once on legacy -> v9 migration; subsequent v9 edits stick.
         out.graphicsTier = 'fast';
         out.showFlightHud = false;
         out.blackboxOsdEnabled = false;
-        window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(out));
+        window.localStorage.setItem(STORAGE_KEY_V9, JSON.stringify(out));
       }
     } catch {
       // Ignore storage errors
@@ -175,7 +186,7 @@ export class SettingsManager {
 
   _save() {
     try {
-      window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(this.values));
+      window.localStorage.setItem(STORAGE_KEY_V9, JSON.stringify(this.values));
     } catch {
       // Ignore storage quota or private mode
     }

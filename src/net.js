@@ -68,6 +68,10 @@ export class MultiplayerClient {
     onPose = null,
     onStandings = null,
     onDogfightEvent = null,
+    onCombatFx = null,
+    onBotSync = null,
+    onBotHit = null,
+    onDestructibleHit = null,
     onEvent = null,
     onError = null,
   } = {}) {
@@ -76,6 +80,10 @@ export class MultiplayerClient {
     this.onPose = onPose;
     this.onStandings = onStandings;
     this.onDogfightEvent = onDogfightEvent;
+    this.onCombatFx = onCombatFx;
+    this.onBotSync = onBotSync;
+    this.onBotHit = onBotHit;
+    this.onDestructibleHit = onDestructibleHit;
     this.onEvent = onEvent;
     this.onError = onError;
 
@@ -367,7 +375,33 @@ export class MultiplayerClient {
         this.roomDogfight.winnerId = msg.winnerId;
         if (msg.winnerId) this.roomDogfight.active = false;
       }
+      if (this.roomDogfight && msg.teamScores) {
+        this.roomDogfight.teamScores = msg.teamScores;
+      }
+      if (this.roomDogfight && Number.isFinite(msg.zoneIndex)) {
+        this.roomDogfight.zoneIndex = msg.zoneIndex;
+      }
       this.onDogfightEvent?.(msg);
+      return;
+    }
+
+    if (msg.type === 'combat_fx') {
+      this.onCombatFx?.(msg);
+      return;
+    }
+
+    if (msg.type === 'bot_sync') {
+      this.onBotSync?.(msg);
+      return;
+    }
+
+    if (msg.type === 'bot_hit') {
+      this.onBotHit?.(msg);
+      return;
+    }
+
+    if (msg.type === 'destructible_hit') {
+      this.onDestructibleHit?.(msg);
       return;
     }
 
@@ -403,12 +437,15 @@ export class MultiplayerClient {
     p.throttle = dv.getUint8(28) / 255;
     p.flags = dv.getUint8(29);
     p.isFiring = (p.flags & 8) !== 0;
+    p.isSmoking = (p.flags & 16) !== 0;
+    p.isVtolJetMode = (p.flags & 32) !== 0;
     const droneIdx = dv.getUint8(30);
     p.droneId = DRONE_CLASS_ORDER[droneIdx] || 'whoop';
+    p.vtolBlend = dv.getUint8(31) / 255;
     this.onPose?.(p);
   }
 
-  sendPose(dt, physics, droneId, isRacing = false, isFiring = false, force = false) {
+  sendPose(dt, physics, droneId, isRacing = false, isFiring = false, isSmoking = false, force = false) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this._poseAccum += dt;
     if (!force && this._poseAccum < POSE_SEND_INTERVAL_S) return;
@@ -427,7 +464,9 @@ export class MultiplayerClient {
       (physics.crashed ? 1 : 0) |
       (physics.mode === 'acro' ? 2 : 0) |
       (isRacing ? 4 : 0) |
-      (isFiring ? 8 : 0);
+      (isFiring ? 8 : 0) |
+      (isSmoking ? 16 : 0) |
+      (physics.vtolJetMode ? 32 : 0);
     const droneIdx = Math.max(0, DRONE_CLASS_ORDER.indexOf(droneId));
 
     const dv = this._txView;
@@ -447,7 +486,7 @@ export class MultiplayerClient {
     dv.setUint8(28, Math.max(0, Math.min(255, Math.round((physics.throttle || 0) * 255))));
     dv.setUint8(29, flags);
     dv.setUint8(30, droneIdx);
-    dv.setUint8(31, 0);
+    dv.setUint8(31, Math.max(0, Math.min(255, Math.round((physics.vtolBlend || 0) * 255))));
 
     try {
       this.ws.send(this._txBuf);
@@ -493,6 +532,9 @@ export class MultiplayerClient {
       type: 'dogfight_start',
       killLimit: opts?.killLimit || 10,
       loadout: opts?.loadout || 'open',
+      subMode: opts?.subMode || 'ffa',
+      botCount: opts?.botCount ?? 0,
+      botSkill: opts?.botSkill || 'ace',
       mapId: opts?.mapId || '',
     });
   }
@@ -503,5 +545,29 @@ export class MultiplayerClient {
 
   sendDogfightRespawn() {
     return this._sendJson({ type: 'dogfight_respawn' });
+  }
+
+  sendDogfightRepair(hp) {
+    return this._sendJson({ type: 'dogfight_repair', hp });
+  }
+
+  sendCombatFx(fxData) {
+    return this._sendJson({ type: 'combat_fx', ...fxData });
+  }
+
+  sendBotSync(bots) {
+    return this._sendJson({ type: 'bot_sync', bots });
+  }
+
+  sendBotHit({ botId, dmg = 20, x = 0, y = 0, z = 0 }) {
+    return this._sendJson({ type: 'bot_hit', botId, dmg, x, y, z });
+  }
+
+  sendDestructibleHit({ id, dmg = 20, destroyed = false }) {
+    return this._sendJson({ type: 'destructible_hit', id, dmg, destroyed });
+  }
+
+  sendKothScore(points = 1) {
+    return this._sendJson({ type: 'koth_score', points });
   }
 }

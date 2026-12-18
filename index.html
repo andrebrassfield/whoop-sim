@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Whoop Sim v8</title>
+  <title>Whoop Sim v9</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/styles.css">
   <script type="importmap">
@@ -18,6 +18,7 @@
 <body>
   <canvas id="sim-canvas" aria-label="FPV tinywhoop and freestyle flight simulator"></canvas>
   <canvas id="fpv-static-canvas" width="160" height="90" aria-hidden="true" hidden></canvas>
+  <canvas id="combat-avionics-canvas" class="combat-avionics-canvas" aria-hidden="true" hidden></canvas>
   <div id="split-flash-overlay" aria-hidden="true"></div>
 
   <div id="fpv-reticle" aria-hidden="true"></div>
@@ -298,12 +299,20 @@
 
   <div id="mp-respawn-banner" class="mp-respawn-banner" hidden>
     <div id="mp-respawn-text" class="mp-respawn-text">SHOT DOWN | RESPAWNING IN 3s</div>
+    <div id="mp-quickswap-row" class="mp-quickswap-row">
+      <button type="button" class="chip chip-btn" data-quickswap="gunship">[2] Gunship</button>
+      <button type="button" class="chip chip-btn" data-quickswap="blackhawk">[3] Black Hawk</button>
+      <button type="button" class="chip chip-btn" data-quickswap="fighterjet">[4] F-22</button>
+      <button type="button" class="chip chip-btn" data-quickswap="warthog">[5] A-10</button>
+      <button type="button" class="chip chip-btn" data-quickswap="vtol">[6] VTOL</button>
+    </div>
   </div>
 
   <div id="combat-hud" class="combat-hud" hidden>
     <div id="combat-jet-telemetry" class="combat-jet-telemetry" hidden>
       <span id="combat-spd-val" class="combat-val">SPD 0m/s</span>
       <span id="combat-alt-val" class="combat-val">ALT 0m</span>
+      <span id="combat-vtol-badge" class="combat-vtol-badge" hidden>HOVER</span>
       <span id="combat-ab-badge" class="combat-ab-badge" hidden>AB</span>
     </div>
     <div class="combat-stat">
@@ -316,7 +325,11 @@
       <div class="combat-bar-track"><div id="combat-heat-fill" class="combat-heat-fill"></div></div>
       <span id="combat-heat-val" class="combat-val">0%</span>
     </div>
-    <div class="combat-hint">FIRE: SPACE / CLICK / R2</div>
+    <div class="combat-stat">
+      <span id="combat-sec-val" class="combat-val combat-sec-val">AIM-9M 2/2</span>
+      <span id="combat-flare-val" class="combat-val combat-flare-val">FLR 3/3</span>
+    </div>
+    <div class="combat-hint">FIRE: SPACE | SEC: Q | FLR: E | VTOL: X</div>
   </div>
 
   <!-- Multiplayer In-Flight Overlays (independent of #hud visibility, no backdrop-filter) -->
@@ -371,6 +384,15 @@
               <button type="button" class="chip chip-btn" data-aircraft="gunship">WW2 Gunship</button>
               <button type="button" class="chip chip-btn" data-aircraft="blackhawk">Black Hawk</button>
               <button type="button" class="chip chip-btn" data-aircraft="fighterjet">Fighter Jet</button>
+              <button type="button" class="chip chip-btn" data-aircraft="warthog">A-10 Warthog</button>
+              <button type="button" class="chip chip-btn" data-aircraft="vtol">F-35B VTOL</button>
+            </div>
+          </div>
+          <div class="lobby-row">
+            <span class="lobby-label">Solo AI Skirmish</span>
+            <div class="lobby-aircraft-row">
+              <button id="btn-lobby-solo-skirmish" class="setting-action-btn chip-accent" type="button">Launch Solo AI Skirmish</button>
+              <button id="btn-lobby-stop-skirmish" class="setting-action-btn" type="button" hidden>End Skirmish</button>
             </div>
           </div>
         </div>
@@ -435,12 +457,40 @@
                   </select>
                 </label>
                 <label class="lobby-field">
+                  <span>Combat Mode</span>
+                  <select id="lobby-submode-select" class="editor-select">
+                    <option value="ffa">Free-For-All Dogfight</option>
+                    <option value="tdm">Team Dogfight (Blue vs Red)</option>
+                    <option value="coop">Co-Op Wave Assault</option>
+                    <option value="koth">King of the Sky</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
                   <span>Combat Loadout</span>
                   <select id="lobby-loadout-select" class="editor-select">
-                    <option value="open">Open: Jet / Heli / Gunship</option>
+                    <option value="open">Open: Any Combat Aircraft</option>
                     <option value="gunship">All WW2 Gunships</option>
                     <option value="blackhawk">All Black Hawks</option>
-                    <option value="fighterjet">All Fighter Jets</option>
+                    <option value="fighterjet">All F-22 Jets</option>
+                    <option value="warthog">All A-10 Warthogs</option>
+                    <option value="vtol">All F-35B VTOL</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
+                  <span>AI Squadron</span>
+                  <select id="lobby-bots-select" class="editor-select">
+                    <option value="0">0 Bots (PvP Only)</option>
+                    <option value="2">2 AI Bots</option>
+                    <option value="4" selected>4 AI Bots</option>
+                    <option value="6">6 AI Bots</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
+                  <span>AI Skill</span>
+                  <select id="lobby-skill-select" class="editor-select">
+                    <option value="rookie">Rookie</option>
+                    <option value="ace" selected>Ace</option>
+                    <option value="topgun">Top Gun</option>
                   </select>
                 </label>
                 <label class="lobby-field">
@@ -465,6 +515,7 @@
 
           <div class="lobby-footer-actions">
             <button id="btn-lobby-iron-mesa-df" class="setting-action-btn chip-accent" type="button">Iron Mesa Dogfight</button>
+            <button id="btn-lobby-carrier-fjord-df" class="setting-action-btn chip-accent" type="button">Carrier Fjord Strike</button>
             <button id="btn-lobby-start-dogfight" class="setting-action-btn chip-accent" type="button">Start Dogfight</button>
             <button id="btn-lobby-start-race" class="setting-action-btn chip-accent" type="button">Start Race</button>
             <button id="btn-lobby-free-fly" class="setting-action-btn" type="button">Free Fly</button>

@@ -32,6 +32,8 @@ const CLASS_PIP_LABELS = {
   gunship: 'WW2',
   blackhawk: 'UH60',
   fighterjet: 'JET',
+  warthog: 'A10',
+  vtol: 'F35',
 };
 
 export class SettingsUI {

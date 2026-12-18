@@ -8,7 +8,9 @@
 import * as THREE from 'three';
 import { getDroneClass } from './config.js';
 import {
+  createArcticOceanTexture,
   createBasketballCourtTexture,
+  createCarrierDeckTexture,
   createCityWindowTexture,
   createConcreteTexture,
   createCorrugatedTexture,
@@ -271,6 +273,134 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     return { group, props: [], tailLedMat, afterburner };
   }
 
+  if (droneId === 'warthog') {
+    // A-10 Warthog: twin-tail straight-wing close air support + chin GAU-8 rotary cannon + high twin turbofans
+    const hogMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x5c646d, roughness: 0.56, metalness: 0.34 });
+    const darkMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x1b2128, roughness: 0.38, metalness: 0.7 });
+    const glassMat = isGhost
+      ? canopyMat
+      : new THREE.MeshStandardMaterial({ color: 0x10202e, roughness: 0.14, metalness: 0.88 });
+
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.028, 0.215), hogMat);
+    fuselage.position.set(0, 0.012, 0);
+    const noseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.044, 8), hogMat);
+    noseCap.rotation.x = Math.PI * 0.5;
+    noseCap.position.set(0, 0.012, -0.125);
+    const canopyBox = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.022, 0.068), glassMat);
+    canopyBox.position.set(0, 0.032, -0.062);
+
+    // Chin GAU-8 30mm rotary cannon assembly
+    const gunHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, 0.072, 8), darkMat);
+    gunHousing.rotation.x = Math.PI * 0.5;
+    gunHousing.position.set(0, -0.004, -0.124);
+
+    // Wide straight unswept wings + rocket pods + twin high turbofans + H-tail
+    const mainWing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.006, 0.056), hogMat);
+    mainWing.position.set(0, 0.008, -0.005);
+    const hTail = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.005, 0.028), hogMat);
+    hTail.position.set(0, 0.018, 0.104);
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.048, 8), darkMat);
+      pod.rotation.x = Math.PI * 0.5;
+      pod.position.set(side * 0.088, -0.002, -0.01);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.007, 0.052), canopyMat);
+      stripe.position.set(side * 0.126, 0.009, -0.005);
+      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.014, 0.068, 10), hogMat);
+      nacelle.rotation.x = Math.PI * 0.5;
+      nacelle.position.set(side * 0.028, 0.032, 0.052);
+      const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.042, 0.032), hogMat);
+      vTail.position.set(side * 0.054, 0.032, 0.104);
+      group.add(pod, stripe, nacelle, vTail);
+    }
+
+    const abMat = new THREE.MeshBasicMaterial({
+      color: isGhost ? gCanopy : 0xffaa3b,
+      transparent: true,
+      opacity: isGhost ? 0.35 : 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const afterburner = new THREE.Group();
+    afterburner.position.set(0, 0.032, 0.108);
+    for (const side of [-1, 1]) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.062, 8), abMat);
+      cone.rotation.x = Math.PI * 0.5;
+      cone.position.set(side * 0.028, 0, 0);
+      afterburner.add(cone);
+    }
+    const tailLed = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.006, 0.008), tailLedMat);
+    tailLed.position.set(0, 0.022, 0.114);
+
+    group.add(fuselage, noseCap, canopyBox, gunHousing, mainWing, hTail, afterburner, tailLed);
+    group.scale.setScalar(scale);
+    return { group, props: [], tailLedMat, afterburner };
+  }
+
+  if (droneId === 'vtol') {
+    // F-35B STOVL Jump Jet with vectored rear nozzle that tilts between Hover and Jet flight
+    const stealthMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.36, metalness: 0.58 });
+    const darkMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.32, metalness: 0.72 });
+    const glassMat = isGhost
+      ? canopyMat
+      : new THREE.MeshStandardMaterial({ color: 0x0f2538, roughness: 0.1, metalness: 0.9 });
+
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.024, 0.195), stealthMat);
+    fuselage.position.set(0, 0.01, 0);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.074, 8), darkMat);
+    nose.rotation.x = -Math.PI * 0.5;
+    nose.position.set(0, 0.01, -0.132);
+    const canopyBox = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.018, 0.068), glassMat);
+    canopyBox.position.set(0, 0.026, -0.054);
+
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.005, 0.074), stealthMat);
+      wing.position.set(side * 0.066, 0.01, 0.014);
+      wing.rotation.y = side * 0.34;
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.007, 0.052), canopyMat);
+      tip.position.set(side * 0.112, 0.011, 0.032);
+      tip.rotation.y = side * 0.34;
+      const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.042, 0.042), stealthMat);
+      vFin.position.set(side * 0.028, 0.032, 0.082);
+      vFin.rotation.z = -side * 0.3;
+      const elev = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.004, 0.032), stealthMat);
+      elev.position.set(side * 0.042, 0.01, 0.095);
+      group.add(wing, tip, vFin, elev);
+    }
+
+    // Articulated STOVL rear nozzle + exhaust flame
+    const vtolNozzle = new THREE.Group();
+    vtolNozzle.position.set(0, 0.008, 0.098);
+    const nozzleCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.032, 10), darkMat);
+    nozzleCollar.rotation.x = Math.PI * 0.5;
+    nozzleCollar.position.set(0, 0, 0.016);
+    const abMat = new THREE.MeshBasicMaterial({
+      color: isGhost ? gCanopy : 0x38bdf8,
+      transparent: true,
+      opacity: isGhost ? 0.35 : 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const afterburner = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.08, 10), abMat);
+    afterburner.rotation.x = Math.PI * 0.5;
+    afterburner.position.set(0, 0, 0.068);
+    vtolNozzle.add(nozzleCollar, afterburner);
+
+    const tailLed = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.006, 0.008), tailLedMat);
+    tailLed.position.set(0, 0.024, 0.096);
+
+    group.add(fuselage, nose, canopyBox, vtolNozzle, tailLed);
+    group.scale.setScalar(scale);
+    return { group, props: [], tailLedMat, afterburner, vtolNozzle };
+  }
+
   const deck = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.012, 0.056), frameMat);
   group.add(deck);
 
@@ -519,6 +649,9 @@ export class WorldManager {
     // Pre-allocated pooled 3D crash debris (1 InstancedMesh draw call, zero per-frame allocs)
     this.debrisInst = null;
     this.debrisActiveCount = 0;
+    this.destructibles = [];
+    this.repairPads = [];
+    this.skyZoneMesh = null;
     this.debrisSlots = Array.from({ length: 36 }, () => ({
       active: false,
       px: 0,
@@ -640,6 +773,9 @@ export class WorldManager {
     this.dirLight = null;
     this.debrisInst = null;
     this.debrisActiveCount = 0;
+    this.destructibles = [];
+    this.repairPads = [];
+    this.skyZoneMesh = null;
     for (let i = 0; i < this.debrisSlots.length; i += 1) {
       this.debrisSlots[i].active = false;
     }
@@ -774,6 +910,27 @@ export class WorldManager {
     }
     if (mapDef.hasDesertHorizon) {
       this._buildDesertHorizon(root, mapDef.bounds);
+    }
+    if (mapDef.hasArcticHorizon) {
+      this._buildArcticHorizon(root, mapDef.bounds);
+    }
+    if (mapDef.carrierDeck) {
+      const cd = mapDef.carrierDeck;
+      const deckTex = createCarrierDeckTexture();
+      const deckMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(cd.width, cd.depth),
+        new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.72, metalness: 0.22 })
+      );
+      deckMesh.rotation.x = -Math.PI * 0.5;
+      deckMesh.position.set(cd.pos[0], cd.pos[1], cd.pos[2]);
+      deckMesh.receiveShadow = true;
+      root.add(deckMesh);
+    }
+    if (mapDef.destructibles && mapDef.destructibles.length > 0) {
+      this._buildDestructibles(root, mapDef.destructibles);
+    }
+    if (mapDef.repairPads && mapDef.repairPads.length > 0) {
+      this._buildRepairPads(root, mapDef.repairPads);
     }
 
     // 6. All fixture light glows packed into 1 vertex-colored Points draw call!
@@ -984,6 +1141,11 @@ export class WorldManager {
       floorTex = createDesertAirfieldTexture();
       roughness = 0.9;
       metalness = 0.05;
+    } else if (mapDef.floorStyle === 'arcticOcean') {
+      floorTex = createArcticOceanTexture(18, 16);
+      this.waterTex = floorTex;
+      roughness = 0.24;
+      metalness = 0.3;
     } else if (mapDef.floorStyle === 'subway') {
       floorTex = createSubwayFloorTexture(16, 8);
       roughness = 0.54;
@@ -1244,6 +1406,167 @@ export class WorldManager {
       metalness: 0.02,
     });
     root.add(new THREE.Mesh(merged, mat));
+  }
+
+  _buildArcticHorizon(root, bounds) {
+    const geos = [];
+    let seed = 9183;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const rx = (bounds.maxX - bounds.minX) * 0.5 + 56;
+    const rz = (bounds.maxZ - bounds.minZ) * 0.5 + 56;
+    const ringCount = 30;
+    for (let i = 0; i < ringCount; i += 1) {
+      const a = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.07;
+      const distScale = 1.0 + rand() * 0.34;
+      const mx = Math.cos(a) * rx * distScale;
+      const mz = Math.sin(a) * rz * distScale;
+      const w = 42 + rand() * 52;
+      const d = 36 + rand() * 44;
+      const h = 48 + rand() * 68;
+      geos.push(makeBoxGeo(w, h * 0.65, d, mx, h * 0.32 - 4, mz, 0, a + 0.25, 0));
+      geos.push(makeBoxGeo(w * 0.52, h * 0.44, d * 0.52, mx, h * 0.78 - 4, mz, 0, a + 0.65, 0));
+    }
+    const merged = mergeBufferGeometries(geos);
+    for (const g of geos) if (g !== merged) g.dispose();
+    if (!merged) return;
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x8eaac4,
+      roughness: 0.88,
+      metalness: 0.06,
+    });
+    root.add(new THREE.Mesh(merged, mat));
+  }
+
+  _buildDestructibles(root, defs) {
+    const aliveMat = new THREE.MeshStandardMaterial({
+      color: 0xc2410c,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.35,
+      roughness: 0.46,
+      metalness: 0.45,
+    });
+    const wreckMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1917,
+      roughness: 0.94,
+      metalness: 0.1,
+    });
+    for (const d of defs) {
+      const g = new THREE.Group();
+      g.position.set(d.pos[0], d.pos[1], d.pos[2]);
+      const intactGroup = new THREE.Group();
+      const intactBody =
+        d.kind === 'fuel'
+          ? new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 5.2, 12), aliveMat)
+          : d.kind === 'sam'
+            ? new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 3.2), aliveMat)
+            : new THREE.Mesh(new THREE.OctahedronGeometry(2.4, 0), aliveMat);
+      intactGroup.add(intactBody);
+      const beacon = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.sharedGlowTex,
+          color: 0xff5e3a,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      beacon.scale.set(6.5, 6.5, 1);
+      beacon.position.y = 3.2;
+      intactGroup.add(beacon);
+
+      const wreck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.8, 3.4), wreckMat);
+      wreck.position.y = -1.2;
+      wreck.visible = false;
+
+      g.add(intactGroup, wreck);
+      root.add(g);
+      this.destructibles.push({
+        id: d.id,
+        name: d.name,
+        kind: d.kind,
+        pos: new THREE.Vector3(d.pos[0], d.pos[1], d.pos[2]),
+        radius: d.radius || 3.8,
+        hp: d.hp || 100,
+        maxHp: d.hp || 100,
+        alive: true,
+        intactGroup,
+        wreck,
+      });
+    }
+  }
+
+  _buildRepairPads(root, defs) {
+    const padMat = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    for (const p of defs) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(2.5, p.radius * 0.65), Math.max(3.1, p.radius * 0.78), 24),
+        padMat
+      );
+      ring.rotation.x = -Math.PI * 0.5;
+      ring.position.set(p.pos[0], p.pos[1] + 0.14, p.pos[2]);
+      root.add(ring);
+      this.repairPads.push({
+        id: p.id,
+        name: p.name,
+        pos: new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]),
+        radius: p.radius || 8,
+      });
+    }
+  }
+
+  damageDestructible(id, dmg) {
+    const target = this.destructibles.find((d) => d.id === id);
+    if (!target || !target.alive) return null;
+    target.hp = Math.max(0, target.hp - dmg);
+    if (target.hp === 0) {
+      target.alive = false;
+      target.intactGroup.visible = false;
+      target.wreck.visible = true;
+      return { destroyed: true, target };
+    }
+    return { destroyed: false, target };
+  }
+
+  resetDestructibles() {
+    for (const d of this.destructibles) {
+      d.hp = d.maxHp;
+      d.alive = true;
+      d.intactGroup.visible = true;
+      d.wreck.visible = false;
+    }
+  }
+
+  setSkyZone(zoneDef, active = false, colorHex = 0x38bdf8) {
+    if (!this.mapGroup) return;
+    if (!active || !zoneDef) {
+      if (this.skyZoneMesh) this.skyZoneMesh.visible = false;
+      return;
+    }
+    if (!this.skyZoneMesh) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.22,
+        wireframe: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.skyZoneMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), mat);
+      this.mapGroup.add(this.skyZoneMesh);
+    }
+    this.skyZoneMesh.visible = true;
+    this.skyZoneMesh.position.set(zoneDef.pos[0], zoneDef.pos[1], zoneDef.pos[2]);
+    this.skyZoneMesh.scale.setScalar(zoneDef.radius || 22);
+    this.skyZoneMesh.material.color.setHex(colorHex);
   }
 
   _buildMovers(root, moverDefs) {

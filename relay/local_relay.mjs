@@ -20,6 +20,7 @@ const VALID_MAPS = new Set([
   'red-rock-canyon',
   'metro-subway',
   'iron-mesa',
+  'carrier-fjord',
 ]);
 const VALID_DRONES = new Set([
   'whoop',
@@ -30,7 +31,19 @@ const VALID_DRONES = new Set([
   'gunship',
   'blackhawk',
   'fighterjet',
+  'warthog',
+  'vtol',
 ]);
+const MAX_HP_BY_DRONE = {
+  gunship: 110,
+  blackhawk: 120,
+  fighterjet: 100,
+  warthog: 140,
+  vtol: 100,
+};
+function getMaxHp(droneId) {
+  return MAX_HP_BY_DRONE[droneId] || 100;
+}
 
 function defaultRoomState() {
   return {
@@ -54,9 +67,15 @@ function defaultRoomState() {
     },
     dogfight: {
       active: false,
+      subMode: 'ffa',
+      botCount: 0,
+      botSkill: 'ace',
       killLimit: 10,
       winnerId: null,
       scores: {},
+      teamScores: { blue: 0, red: 0 },
+      wave: 1,
+      zoneIndex: 0,
     },
   };
 }
@@ -213,9 +232,15 @@ function broadcastRoomState(room) {
     },
     dogfight: {
       active: Boolean(room.state.dogfight?.active),
+      subMode: room.state.dogfight?.subMode || 'ffa',
+      botCount: room.state.dogfight?.botCount || 0,
+      botSkill: room.state.dogfight?.botSkill || 'ace',
       killLimit: room.state.dogfight?.killLimit || 10,
       winnerId: room.state.dogfight?.winnerId || null,
       scores: sortDogfightScores(room.state.dogfight?.scores),
+      teamScores: room.state.dogfight?.teamScores || { blue: 0, red: 0 },
+      wave: room.state.dogfight?.wave || 1,
+      zoneIndex: room.state.dogfight?.zoneIndex || 0,
     },
     peers: peers.map((p) => p.att),
     serverTime: Date.now(),
@@ -258,15 +283,20 @@ function handleMessage(room, peer, opcode, payload) {
       if (sc[peer.att.id]) {
         sc[peer.att.id].callsign = peer.att.callsign;
         sc[peer.att.id].color = peer.att.color;
+        sc[peer.att.id].maxHp = getMaxHp(peer.att.droneId);
       } else {
+        const mhp = getMaxHp(peer.att.droneId);
         sc[peer.att.id] = {
           id: peer.att.id,
           slot: peer.att.slot,
           callsign: peer.att.callsign,
           color: peer.att.color,
+          team: room.state.dogfight.subMode === 'tdm' ? (peer.att.slot % 2 === 0 ? 'blue' : 'red') : room.state.dogfight.subMode === 'coop' ? 'blue' : 'none',
           kills: 0,
           deaths: 0,
-          hp: 100,
+          points: 0,
+          hp: mhp,
+          maxHp: mhp,
           alive: true,
         };
       }
@@ -373,9 +403,14 @@ function handleMessage(room, peer, opcode, payload) {
       ? Math.max(1, Math.min(25, Math.round(msg.killLimit)))
       : 10;
     const loadout =
-      msg.loadout === 'gunship' || msg.loadout === 'blackhawk' || msg.loadout === 'fighterjet'
+      ['gunship', 'blackhawk', 'fighterjet', 'warthog', 'vtol'].includes(msg.loadout)
         ? msg.loadout
         : 'open';
+    const subMode = ['ffa', 'tdm', 'coop', 'koth'].includes(msg.subMode) ? msg.subMode : 'ffa';
+    const botCount = Number.isFinite(msg.botCount)
+      ? Math.max(0, Math.min(6, Math.round(msg.botCount)))
+      : 0;
+    const botSkill = ['rookie', 'ace', 'topgun'].includes(msg.botSkill) ? msg.botSkill : 'ace';
     if (VALID_MAPS.has(msg.mapId)) {
       room.state.settings.mapId = msg.mapId;
       room.state.settings.courseCode = '';
@@ -397,22 +432,34 @@ function handleMessage(room, peer, opcode, payload) {
     };
     const scores = {};
     for (const p of getSortedPeers(room)) {
+      const effDrone = loadout === 'open' ? p.att.droneId : loadout;
+      const mhp = getMaxHp(effDrone);
+      const team = subMode === 'tdm' ? (p.att.slot % 2 === 0 ? 'blue' : 'red') : subMode === 'coop' ? 'blue' : 'none';
       scores[p.att.id] = {
         id: p.att.id,
         slot: p.att.slot,
         callsign: p.att.callsign,
         color: p.att.color,
+        team,
         kills: 0,
         deaths: 0,
-        hp: 100,
+        points: 0,
+        hp: mhp,
+        maxHp: mhp,
         alive: true,
       };
     }
     room.state.dogfight = {
       active: true,
+      subMode,
+      botCount,
+      botSkill,
       killLimit,
       winnerId: null,
       scores,
+      teamScores: { blue: 0, red: 0 },
+      wave: 1,
+      zoneIndex: 0,
     };
     broadcastRoomState(room);
     return;
@@ -426,7 +473,7 @@ function handleMessage(room, peer, opcode, payload) {
     const target = df.scores[targetId];
     const attacker = df.scores[peer.att.id];
     if (!target || !attacker || !target.alive) return;
-    const dmg = Math.max(1, Math.min(50, Math.round(Number(msg.dmg) || 20)));
+    const dmg = Math.max(1, Math.min(80, Math.round(Number(msg.dmg) || 20)));
     target.hp = Math.max(0, target.hp - dmg);
     const x = Number(msg.x) || 0;
     const y = Number(msg.y) || 0;
@@ -436,7 +483,13 @@ function handleMessage(room, peer, opcode, payload) {
       target.alive = false;
       target.deaths += 1;
       attacker.kills += 1;
-      if (attacker.kills >= (df.killLimit || 10)) {
+      if (df.subMode === 'tdm' && attacker.team && df.teamScores[attacker.team] !== undefined) {
+        df.teamScores[attacker.team] += 1;
+        if (df.teamScores[attacker.team] >= (df.killLimit || 10)) {
+          df.winnerId = attacker.id;
+          df.active = false;
+        }
+      } else if (df.subMode === 'ffa' && attacker.kills >= (df.killLimit || 10)) {
         df.winnerId = attacker.id;
         df.active = false;
       }
@@ -453,6 +506,7 @@ function handleMessage(room, peer, opcode, payload) {
         y,
         z,
         winnerId: df.winnerId,
+        teamScores: df.teamScores,
         scores: sortDogfightScores(df.scores),
       });
     } else {
@@ -468,6 +522,7 @@ function handleMessage(room, peer, opcode, payload) {
         x,
         y,
         z,
+        teamScores: df.teamScores,
         scores: sortDogfightScores(df.scores),
       });
     }
@@ -477,15 +532,79 @@ function handleMessage(room, peer, opcode, payload) {
   if (msg.type === 'dogfight_respawn') {
     const df = room.state.dogfight;
     if (!df?.active || !df.scores[peer.att.id]) return;
-    df.scores[peer.att.id].hp = 100;
+    const mhp = getMaxHp(peer.att.droneId);
+    df.scores[peer.att.id].maxHp = mhp;
+    df.scores[peer.att.id].hp = mhp;
     df.scores[peer.att.id].alive = true;
     broadcastJson(room, {
       type: 'dogfight_event',
       kind: 'respawn',
       id: peer.att.id,
-      hp: 100,
+      hp: mhp,
+      maxHp: mhp,
       scores: sortDogfightScores(df.scores),
     });
+    return;
+  }
+
+  if (msg.type === 'dogfight_repair') {
+    const df = room.state.dogfight;
+    if (!df?.active || !df.scores[peer.att.id] || !df.scores[peer.att.id].alive) return;
+    const mhp = getMaxHp(peer.att.droneId);
+    df.scores[peer.att.id].maxHp = mhp;
+    df.scores[peer.att.id].hp = Math.min(mhp, Math.max(df.scores[peer.att.id].hp, Math.round(Number(msg.hp) || mhp)));
+    broadcastJson(room, {
+      type: 'dogfight_event',
+      kind: 'repair',
+      id: peer.att.id,
+      hp: df.scores[peer.att.id].hp,
+      maxHp: mhp,
+      scores: sortDogfightScores(df.scores),
+    });
+    return;
+  }
+
+  if (msg.type === 'koth_score') {
+    const df = room.state.dogfight;
+    if (!df?.active || df.subMode !== 'koth' || !df.scores[peer.att.id]) return;
+    const pts = Math.max(1, Math.min(5, Math.round(Number(msg.points) || 1)));
+    df.scores[peer.att.id].points = (df.scores[peer.att.id].points || 0) + pts;
+    const limitPts = (df.killLimit || 10) * 10;
+    if (df.scores[peer.att.id].points % 15 === 0) {
+      df.zoneIndex = ((df.zoneIndex || 0) + 1) % 4;
+    }
+    if (df.scores[peer.att.id].points >= limitPts) {
+      df.winnerId = peer.att.id;
+      df.active = false;
+    }
+    broadcastJson(room, {
+      type: 'dogfight_event',
+      kind: 'koth',
+      zoneIndex: df.zoneIndex,
+      winnerId: df.winnerId,
+      scores: sortDogfightScores(df.scores),
+    });
+    return;
+  }
+
+  if (msg.type === 'combat_fx') {
+    broadcastJson(room, { ...msg, senderId: peer.att.id, senderSlot: peer.att.slot }, peer);
+    return;
+  }
+
+  if (msg.type === 'bot_sync') {
+    if (room.state.hostId !== peer.att.id) return;
+    broadcastJson(room, { type: 'bot_sync', bots: Array.isArray(msg.bots) ? msg.bots.slice(0, 6) : [] }, peer);
+    return;
+  }
+
+  if (msg.type === 'bot_hit') {
+    broadcastJson(room, { ...msg, attackerId: peer.att.id, attackerCallsign: peer.att.callsign });
+    return;
+  }
+
+  if (msg.type === 'destructible_hit') {
+    broadcastJson(room, { ...msg, attackerId: peer.att.id }, peer);
     return;
   }
 
@@ -558,7 +677,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, service: 'whoop-sim-relay-local', version: 'v7' }));
+    res.end(JSON.stringify({ ok: true, service: 'whoop-sim-relay-local', version: 'v9' }));
     return;
   }
   res.writeHead(404);
