@@ -116,6 +116,7 @@ export class InputManager {
     this.menuActive = false;
     this.photoModeActive = false;
     this.editorModeActive = false;
+    this.throttleLocked = false;
 
     this.keys = new Set();
     this.pendingActions = {
@@ -134,6 +135,7 @@ export class InputManager {
       openProgress: false,
       toggleBlackboxOsd: false,
       toggleFlightHud: false,
+      toggleLobby: false,
     };
 
     this.pendingEditor = {
@@ -285,6 +287,13 @@ export class InputManager {
 
   setEditorModeActive(active) {
     this.editorModeActive = Boolean(active);
+  }
+
+  setThrottleLocked(locked) {
+    this.throttleLocked = Boolean(locked);
+    if (this.throttleLocked) {
+      this.kbThrottle = 0;
+    }
   }
 
   resetKeyboardThrottle() {
@@ -552,6 +561,8 @@ export class InputManager {
         this.pendingActions.togglePause = true;
       } else if (!event.repeat && code === 'KeyM') {
         this.pendingActions.toggleAudio = true;
+      } else if (!event.repeat && code === 'KeyU') {
+        this.pendingActions.toggleLobby = true;
       }
       return;
     }
@@ -571,6 +582,7 @@ export class InputManager {
       else if (code === 'KeyL') this.pendingActions.openProgress = true;
       else if (code === 'KeyK') this.pendingActions.toggleBlackboxOsd = true;
       else if (code === 'KeyI') this.pendingActions.toggleFlightHud = true;
+      else if (code === 'KeyU') this.pendingActions.toggleLobby = true;
     }
 
     this.keys.add(code);
@@ -863,7 +875,7 @@ export class InputManager {
       this.lastInputBackend = 'keyboard';
     }
 
-    this.state.throttle = throttle;
+    this.state.throttle = this.throttleLocked ? 0 : throttle;
     this.state.yaw = yaw;
     this.state.pitch = pitch;
     this.state.roll = roll;

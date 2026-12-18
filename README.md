@@ -1,6 +1,6 @@
-# Whoop Sim v6
+# Whoop Sim v7
 
-Local, offline browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox). Built with vendored Three.js (r187), zero npm dependencies, zero build step, and zero runtime network calls. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
+Local, offline-first browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox), with optional drop-in multiplayer lobbies. Built with vendored Three.js (r187), zero client npm dependencies, zero build step, and zero runtime network calls in solo flight. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
 ## Play It Now (No Download)
 
@@ -50,6 +50,15 @@ No installs, no admin rights, and no build step required.
   3. Plug the USB-C cable into your PC, then **power on the controller** (short press, then press and hold until the battery LEDs chime on).
   4. Open **Settings** (`O` or `Tab`) -> **Controller** and run the **Bind Sticks Wizard** to map and save your sticks.
   5. If the controller does not appear in the gamepad list (or axes stay stuck in Chrome/Edge), click **Connect DJI (WebHID 0x2ca3)** in Chrome or Edge and select the DJI device in the browser prompt.
+
+## What Is New in v7
+
+- **Drop-In Multiplayer Lobbies & Head-to-Head Racing (`U`)**:
+  - Press **`U`** in flight (or click **`LOBBY`** in the HUD / Pause menu) to set your callsign and LED/canopy color, **Create Room** (4-character code + one-click `?room=` invite link), or join a buddy's lobby (up to 8 pilots).
+  - **Fly Alongside Each Other**: Staggered launch slots, per-class remote drone meshes with additive tail beacons and distance-fading callsigns, 100ms interpolation over 20 Hz 32-byte binary WebSocket pose frames, remote crash debris bursts, and Free Fly trick callouts. Non-colliding remote drones prevent ping-jitter mid-air bumps.
+  - **Synced Head-to-Head Races**: Host chooses any of the 8 maps, Official or custom `WS4C1` Track Editor courses, weather, Free Fly or Race mode (1/3/5 laps), and Open vs Match Host drone class. Starting a race snaps everyone to the grid, locks throttle for a clock-synced **3-2-1-GO!** countdown, displays a live standings pill, and opens a finish podium with one-click Rematch.
+  - **Zero-Regression Offline Solo + Local LAN Relay**: Solo flight makes zero network calls and keeps the exact v6 Fast-tier render budget. Includes `relay/` for both Cloudflare Workers + Durable Objects (`WhoopRoom` WebSocket Hibernation) and a zero-dependency local LAN/dev relay (`node relay/local_relay.mjs`).
+- **Clean v6 -> v7 Migration**: `whoop_sim_v7_settings` migrates saved v6 preferences cleanly (preserving Graphics tier, HUD, and OSD toggles) while adding `pilotCallsign`, `pilotColor`, and optional custom `relayUrl`.
 
 ## What Is New in v6
 
@@ -162,3 +171,4 @@ No installs, no admin rights, and no build step required.
 | `B` | Open / Close In-Game Track Editor (`WASD/QE` cam, `Arrows` + `R/F` move, `Space` Move/Rotate, `N` add gate, `0` spawn pad, `G` snap to view, `Enter` race) |
 | `K` | Toggle Blackbox Telemetry OSD (works in live flight and Replay) |
 | `L` | Open Career Progression & Medals screen |
+| `U` | Open / Close Multiplayer Lobby (in flight; inside Track Editor `U` flips gate direction) |

@@ -34,6 +34,9 @@ export class AudioEngine {
     this.ambNoiseFilter = null;
     this.ambDroneOsc = null;
     this.ambDroneGain = null;
+    this.remoteOsc = null;
+    this.remoteFilter = null;
+    this.remoteGain = null;
     this.noiseBuffer = null;
 
     this.muted = false;
@@ -180,6 +183,21 @@ export class AudioEngine {
       this.ambDroneGain.connect(this.masterGain);
       this.ambDroneOsc.start();
 
+      // Lightweight single-peer proximity rotor hum (gain 0 when solo or > 8m)
+      this.remoteOsc = this.ctx.createOscillator();
+      this.remoteOsc.type = 'sawtooth';
+      this.remoteOsc.frequency.value = 180;
+      this.remoteFilter = this.ctx.createBiquadFilter();
+      this.remoteFilter.type = 'bandpass';
+      this.remoteFilter.frequency.value = 540;
+      this.remoteFilter.Q.value = 1.4;
+      this.remoteGain = this.ctx.createGain();
+      this.remoteGain.gain.value = 0;
+      this.remoteOsc.connect(this.remoteFilter);
+      this.remoteFilter.connect(this.remoteGain);
+      this.remoteGain.connect(this.masterGain);
+      this.remoteOsc.start();
+
       this._applyClassProfile();
       this._applyAmbienceProfile();
       this.initialized = true;
@@ -231,6 +249,7 @@ export class AudioEngine {
       this.windGain.gain.setTargetAtTime(0, now, 0.05);
       if (this.ambNoiseGain) this.ambNoiseGain.gain.setTargetAtTime(0, now, 0.08);
       if (this.ambDroneGain) this.ambDroneGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this.remoteGain) this.remoteGain.gain.setTargetAtTime(0, now, 0.04);
       return;
     }
 
@@ -462,6 +481,30 @@ export class AudioEngine {
   playComboLost() {
     this.playTone(320, 0.09, 0.036, 'sawtooth', 0);
     this.playTone(215, 0.14, 0.032, 'sawtooth', 0.07);
+  }
+
+  playCountdownBeep(isGo = false) {
+    if (isGo) {
+      this.playTone(880, 0.18, 0.075, 'triangle', 0);
+      this.playTone(1320, 0.22, 0.055, 'sine', 0.02);
+    } else {
+      this.playTone(580, 0.12, 0.055, 'triangle', 0);
+    }
+  }
+
+  updateRemoteProximity(distMeters = 999, throttle = 0, active = false) {
+    if (!this.initialized || !this.ctx || !this.remoteGain) return;
+    const now = this.ctx.currentTime;
+    if (!active || this.muted || this.ctx.state !== 'running' || distMeters >= 8.0) {
+      this.remoteGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+    const falloff = Math.max(0, 1 - distMeters / 8.0);
+    const thr = Math.max(0, Math.min(1, throttle || 0));
+    const hz = 165 + thr * 420;
+    this.remoteOsc.frequency.setTargetAtTime(hz, now, 0.04);
+    this.remoteFilter.frequency.setTargetAtTime(480 + thr * 720, now, 0.04);
+    this.remoteGain.gain.setTargetAtTime(falloff * falloff * (0.008 + thr * 0.026), now, 0.04);
   }
 
   playThunderRumble() {

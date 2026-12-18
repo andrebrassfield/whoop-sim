@@ -1,14 +1,16 @@
-// Main entry point for Whoop Sim v6:
+// Main entry point for Whoop Sim v7:
 // Wires Three.js WebGLRenderer (AgX tone mapping, Fast/Full graphics tiers),
 // 8 dynamic maps with alternate outdoor snow/storm weather, in-game Track Editor
 // with custom courses & WS4C1 share codes, 5 drone classes, 120 Hz physics,
 // unified freestyle trick engine & combo scoring, toggleable flight HUD (I),
 // Betaflight-style Blackbox telemetry OSD (K) synced to 60s Replay, Bind Sticks +
 // WebHID, Top-5 leaderboards, medals + Career Progression, dual ghosts,
-// 8-milestone Flight School, Photo Mode, crash debris/FX, and procedural audio.
+// 8-milestone Flight School, Photo Mode, crash debris/FX, procedural audio,
+// and drop-in multiplayer lobby + head-to-head racing (U).
 
 import * as THREE from 'three';
 import { DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
+import { decodeCourseShareCode, encodeCourseShareCode, estimateCourseBaseMedals } from './course_codec.js';
 import { MAP_ORDER, getMapDef } from './maps.js';
 import { SettingsManager } from './settings.js';
 import { CourseStore } from './course_store.js';
@@ -26,6 +28,9 @@ import { HudController } from './hud.js';
 import { BlackboxOsd } from './blackbox_osd.js';
 import { SettingsUI } from './settings_ui.js';
 import { TrackEditor } from './editor.js';
+import { MultiplayerClient, parseRoomInviteFromLocation } from './net.js';
+import { RemotePilotsManager } from './remote_pilots.js';
+import { LobbyUI } from './lobby_ui.js';
 
 window.__WHOOP_SIM_BOOTED = true;
 
@@ -116,11 +121,30 @@ let pendingMapRaf = 0;
 let pendingLoadingClearTimer = 0;
 let mapLoadToken = 0;
 let suppressSettingsWorldApply = false;
+let mpCourseOverride = null;
+let lastSyncedCourseCode = '';
+let hostInitializedRoom = false;
+
+const mpRace = {
+  phase: 'lobby', // 'lobby' | 'countdown' | 'racing' | 'finished'
+  laps: 3,
+  startServerTime: 0,
+  lastBeepSec: -1,
+  goBannerTimer: 0,
+  localFinished: false,
+  raceStartMs: 0,
+  completedLaps: 0,
+  bestLapMs: null,
+  standings: [],
+};
 
 const elMapLoadingPill = document.getElementById('map-loading-pill');
 const elMapLoadingText = document.getElementById('map-loading-text');
 let settingsUI = null;
 let editor = null;
+let net = null;
+let remotePilots = null;
+let lobbyUI = null;
 
 function setMapLoadingBanner(mapName = '') {
   if (elMapLoadingPill) {
@@ -142,12 +166,35 @@ function syncHudAndRenderNow() {
     activeCourseName: activeCourse?.name || 'Official Course',
   });
   syncDroneVisuals(0, physics);
-  if (settingsUI?.open || paused) {
+  if (settingsUI?.open || paused || lobbyUI?.open) {
     cameraRig.updateMenuOrbit(0, world.drone?.group);
   } else if (!editor?.active && !photoMode && !replay.active) {
     cameraRig.update(0, physics, world.drone?.group);
   }
   renderer.render(scene, cameraRig.camera);
+}
+
+function resolveCourseForMap(activeMap) {
+  if (mpCourseOverride && mpCourseOverride.mapId === activeMap.id) {
+    return mpCourseOverride;
+  }
+  return courseStore.getActiveCourseResolved(activeMap);
+}
+
+function getMultiplayerSpawn(baseSpawn, mapDef) {
+  if (!baseSpawn || !net?.connected) return baseSpawn;
+  const slot = net.localSlot || 0;
+  if (slot === 0) return baseSpawn;
+  const side = slot % 2 === 1 ? 1 : -1;
+  const rank = Math.ceil(slot / 2);
+  const offset = side * rank * 0.65;
+  const yaw = baseSpawn.yaw || 0;
+  const rx = Math.cos(yaw);
+  const rz = -Math.sin(yaw);
+  const b = mapDef?.bounds || { minX: -20, maxX: 20, minZ: -20, maxZ: 20 };
+  const x = Math.max(b.minX + 0.6, Math.min(b.maxX - 0.6, baseSpawn.x + rx * offset));
+  const z = Math.max(b.minZ + 0.6, Math.min(b.maxZ - 0.6, baseSpawn.z + rz * offset));
+  return { ...baseSpawn, x, z };
 }
 
 function getEffectiveWind(mapDef, weatherMode) {
@@ -168,7 +215,7 @@ function loadMapSync(activeMap, droneId) {
   const weatherMode = settings.get('weatherMode');
   const graphicsTier = settings.get('graphicsTier');
   applyRendererGraphicsTier(graphicsTier);
-  activeCourse = courseStore.getActiveCourseResolved(activeMap);
+  activeCourse = resolveCourseForMap(activeMap);
   const built = world.loadMap(activeMap, {
     weatherMode,
     graphicsTier,
@@ -321,6 +368,13 @@ function applyDroneImmediate(droneId) {
   world.setDroneClass(vals.droneId);
   exitSpecialModes();
   physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+  if (net?.connected) {
+    net.sendProfile({
+      callsign: vals.pilotCallsign,
+      color: vals.pilotColor,
+      droneId: vals.droneId,
+    });
+  }
   race.setContext({
     mapId: activeMap.id,
     droneId: vals.droneId,
@@ -388,8 +442,8 @@ function scheduleImmediateMapLoad(activeMap, droneId) {
 }
 
 function getActiveSpawn(mapDef, courseObj = activeCourse) {
-  if (settings.get('spawnMode') === 'free') return mapDef.freeSpawn;
-  return courseObj?.spawn || mapDef.launchPad;
+  const base = settings.get('spawnMode') === 'free' ? mapDef.freeSpawn : courseObj?.spawn || mapDef.launchPad;
+  return getMultiplayerSpawn(base, mapDef);
 }
 
 function exitSpecialModes() {
@@ -540,6 +594,361 @@ settingsUI = new SettingsUI({
   },
 });
 
+remotePilots = new RemotePilotsManager(world);
+
+function resetMultiplayerRaceState() {
+  mpRace.phase = 'lobby';
+  mpRace.startServerTime = 0;
+  mpRace.lastBeepSec = -1;
+  mpRace.goBannerTimer = 0;
+  mpRace.localFinished = false;
+  mpRace.raceStartMs = 0;
+  mpRace.completedLaps = 0;
+  mpRace.bestLapMs = null;
+  mpRace.standings = [];
+  input.setThrottleLocked(false);
+}
+
+function sendLocalRaceProgress(finished = false, totalMs = 0, lapMs = 0) {
+  if (!net?.connected) return;
+  const gateCount = Math.max(1, race.gates.length);
+  const gatesPassed = finished
+    ? mpRace.laps * gateCount
+    : mpRace.completedLaps * gateCount + race.nextGateIndex;
+  net.sendRaceProgress({
+    lap: Math.min(mpRace.laps, mpRace.completedLaps + 1),
+    gateIndex: race.nextGateIndex,
+    gatesPassed,
+    lapMs,
+    totalMs,
+    bestLapMs: mpRace.bestLapMs,
+    finished,
+  });
+}
+
+function handleLocalRaceEvent(raceEvent) {
+  if (!raceEvent) return;
+  if (raceEvent.type === 'lap_start') {
+    ghost.startLap(physics.position, physics.quaternion);
+    world.triggerGatePulse(raceEvent.gate, 0x2ee6c5);
+    hud.triggerSplitFlash('neutral');
+    audio.playGateChime(null);
+  } else if (raceEvent.type === 'gate') {
+    const faster =
+      raceEvent.deltaMs !== null && raceEvent.deltaMs !== undefined
+        ? raceEvent.deltaMs <= 0
+        : null;
+    world.triggerGatePulse(
+      raceEvent.gate,
+      faster === true ? 0x4ade80 : faster === false ? 0xf06565 : 0x2ee6c5
+    );
+    hud.triggerSplitFlash(faster === true ? 'faster' : faster === false ? 'slower' : 'neutral');
+    audio.playGateChime(faster);
+  } else if (raceEvent.type === 'lap') {
+    ghost.finishLap(raceEvent.lapMs, physics.position, physics.quaternion, raceEvent.isNewBest);
+    world.triggerGatePulse(raceEvent.gate, raceEvent.isNewBest ? 0xfacc15 : 0x2ee6c5);
+    hud.triggerSplitFlash('lap');
+    audio.playLapChime(raceEvent.isNewBest);
+  }
+
+  const schoolAlerts = school.onRaceEvent(raceEvent);
+  if (schoolAlerts.length > 0) {
+    race.notifyBanner(schoolAlerts[0], 2.8);
+    audio.playSchoolChime();
+  }
+
+  if (net?.connected && mpRace.phase === 'racing' && !mpRace.localFinished) {
+    if (raceEvent.type === 'lap') {
+      mpRace.completedLaps += 1;
+      if (mpRace.bestLapMs === null || raceEvent.lapMs < mpRace.bestLapMs) {
+        mpRace.bestLapMs = raceEvent.lapMs;
+      }
+      if (mpRace.completedLaps >= mpRace.laps) {
+        mpRace.localFinished = true;
+        const totalMs = Math.max(1, Math.round(performance.now() - mpRace.raceStartMs));
+        sendLocalRaceProgress(true, totalMs, raceEvent.lapMs);
+        race.notifyBanner(`Finished P? (${(totalMs / 1000).toFixed(2)}s)`, 2.5);
+      } else {
+        sendLocalRaceProgress(false, 0, raceEvent.lapMs);
+      }
+    } else {
+      sendLocalRaceProgress(false, 0, Math.round(race.currentLapMs));
+    }
+  }
+}
+
+function applyRemoteRoomState(msg) {
+  remotePilots.syncPeers(msg.peers, net.localId);
+
+  const rs = msg.settings || {};
+  const targetMapId = rs.mapId || settings.get('mapId');
+  const targetWeather = rs.weatherMode || settings.get('weatherMode');
+  const targetSpawnMode = rs.spawnMode || settings.get('spawnMode');
+  const targetCourseCode = typeof rs.courseCode === 'string' ? rs.courseCode : '';
+
+  let courseOverrideChanged = false;
+  if (targetCourseCode !== lastSyncedCourseCode) {
+    lastSyncedCourseCode = targetCourseCode;
+    courseOverrideChanged = true;
+    if (targetCourseCode.startsWith('WS4C1:')) {
+      try {
+        const decoded = decodeCourseShareCode(targetCourseCode);
+        mpCourseOverride = {
+          courseId: `mp_${decoded.mapId}`,
+          mapId: decoded.mapId,
+          name: decoded.name || rs.courseName || 'Host Course',
+          isCustom: true,
+          gates: decoded.gates,
+          spawn: decoded.spawn,
+          medals: estimateCourseBaseMedals(decoded.gates, decoded.spawn),
+        };
+      } catch {
+        mpCourseOverride = null;
+      }
+    } else {
+      mpCourseOverride = null;
+    }
+  }
+
+  const mapChanged = targetMapId !== settings.get('mapId');
+  const weatherChanged = targetWeather !== settings.get('weatherMode');
+  const spawnChanged = targetSpawnMode !== settings.get('spawnMode');
+
+  if (mapChanged || weatherChanged || spawnChanged) {
+    suppressSettingsWorldApply = true;
+    try {
+      settings.set('mapId', targetMapId);
+      settings.set('weatherMode', targetWeather);
+      settings.set('spawnMode', targetSpawnMode);
+    } finally {
+      suppressSettingsWorldApply = false;
+    }
+  }
+
+  if (rs.classRule === 'match' && rs.hostDroneId && rs.hostDroneId !== settings.get('droneId')) {
+    applyDroneImmediate(rs.hostDroneId);
+  }
+
+  if (mapChanged || weatherChanged) {
+    loadMapSync(getMapDef(targetMapId), settings.get('droneId'));
+  } else if (courseOverrideChanged) {
+    const activeMap = getMapDef(settings.get('mapId'));
+    activeCourse = resolveCourseForMap(activeMap);
+    const built = world.setCourseGates(activeCourse.gates, activeCourse.spawn);
+    physics.colliders = built.colliders;
+    physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+    race.setContext({
+      gates: built.gates,
+      mapId: activeMap.id,
+      droneId: settings.get('droneId'),
+      courseId: activeCourse.courseId,
+      customMedals: activeCourse.isCustom ? activeCourse.medals : null,
+    });
+    world.updateGateHighlights(race.nextGateIndex, 0);
+    syncHudAndRenderNow();
+  } else if (spawnChanged) {
+    const activeMap = getMapDef(settings.get('mapId'));
+    physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+    syncHudAndRenderNow();
+  }
+
+  const rRace = msg.race || {};
+  mpRace.standings = Array.isArray(rRace.standings) ? rRace.standings : [];
+  if (rRace.phase === 'countdown' && (mpRace.phase !== 'countdown' || rRace.startServerTime !== mpRace.startServerTime)) {
+    mpRace.phase = 'countdown';
+    mpRace.laps = rRace.laps || 3;
+    mpRace.startServerTime = rRace.startServerTime || Date.now() + 3400;
+    mpRace.lastBeepSec = -1;
+    mpRace.goBannerTimer = 0;
+    mpRace.localFinished = false;
+    mpRace.completedLaps = 0;
+    mpRace.bestLapMs = null;
+    if (lobbyUI?.open) lobbyUI.close();
+    if (settingsUI?.open) settingsUI.close();
+    paused = false;
+    exitSpecialModes();
+    input.setMenuActive(false);
+    const activeMap = getMapDef(settings.get('mapId'));
+    physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+    race.restartCourse(false);
+    input.setThrottleLocked(true);
+    lobbyUI.podiumDismissed = false;
+    sendLocalRaceProgress(false, 0, 0);
+  } else if (rRace.phase === 'lobby' && mpRace.phase !== 'lobby') {
+    resetMultiplayerRaceState();
+  } else if (rRace.phase === 'finished') {
+    mpRace.phase = 'finished';
+    input.setThrottleLocked(false);
+  }
+
+  lobbyUI?.render();
+}
+
+function pushHostRoomSnapshot({ mode = 'free', laps = 3, classRule = 'open' } = {}) {
+  if (!net?.connected || !net.isHost) return;
+  const targetMapId = settings.get('mapId');
+  const activeId = courseStore.getActiveCourseId(targetMapId);
+  let courseCode = '';
+  let courseName = 'Official Course';
+  if (activeId && activeId !== 'official') {
+    const saved = courseStore.getCourse(targetMapId, activeId);
+    if (saved) {
+      courseCode = encodeCourseShareCode({
+        mapId: targetMapId,
+        name: saved.name,
+        spawn: saved.spawn,
+        gates: saved.gates,
+      });
+      courseName = saved.name;
+    }
+  }
+  net.sendRoomUpdate({
+    mapId: targetMapId,
+    weatherMode: settings.get('weatherMode'),
+    spawnMode: settings.get('spawnMode'),
+    mode,
+    laps,
+    classRule,
+    courseCode,
+    courseName,
+  });
+}
+
+net = new MultiplayerClient({
+  onStatus: (status) => {
+    if (status === 'connecting') {
+      hostInitializedRoom = false;
+    } else if (status === 'offline') {
+      remotePilots.clear();
+      mpCourseOverride = null;
+      lastSyncedCourseCode = '';
+      hostInitializedRoom = false;
+      resetMultiplayerRaceState();
+      lobbyUI?.updateLive(0, mpRace, race.gates.length);
+    }
+    lobbyUI?.render();
+  },
+  onRoomState: (msg) => {
+    if (net.isHost && !hostInitializedRoom) {
+      hostInitializedRoom = true;
+      if ((msg.peers || []).length <= 1) {
+        const rs = msg.settings || {};
+        const localMap = settings.get('mapId');
+        const localWeather = settings.get('weatherMode');
+        const localSpawn = settings.get('spawnMode');
+        const localCourseId = courseStore.getActiveCourseId(localMap);
+        if (
+          localMap !== rs.mapId ||
+          localWeather !== rs.weatherMode ||
+          localSpawn !== rs.spawnMode ||
+          localCourseId !== 'official'
+        ) {
+          remotePilots.syncPeers(msg.peers, net.localId);
+          pushHostRoomSnapshot();
+          lobbyUI?.render();
+          return;
+        }
+      }
+    }
+    applyRemoteRoomState(msg);
+  },
+  onPose: (pose) => {
+    remotePilots.pushPose(pose);
+  },
+  onStandings: (msg) => {
+    mpRace.standings = Array.isArray(msg.standings) ? msg.standings : [];
+    if (msg.phase === 'finished') {
+      mpRace.phase = 'finished';
+      input.setThrottleLocked(false);
+    }
+    lobbyUI?.updateLive(0, mpRace, race.gates.length);
+  },
+  onEvent: (ev) => {
+    if (ev.kind === 'crash') {
+      const colorNum = parseInt(String(ev.color || '#ff5ec4').replace('#', ''), 16) || 0xff5ec4;
+      world.triggerCrashDebris(new THREE.Vector3(ev.x, ev.y, ev.z), new THREE.Vector3(0, 1.5, 0), 0.9, colorNum);
+    } else if (ev.kind === 'trick' && ev.trickName) {
+      lobbyUI?.showTrickToast(ev.callsign || 'PILOT', ev.trickName, ev.points || 0, ev.color);
+    }
+  },
+  onError: (message) => {
+    lobbyUI?.showError(message);
+    race.notifyBanner(message, 2.2);
+  },
+});
+
+lobbyUI = new LobbyUI({
+  settings,
+  net,
+  courseStore,
+  onClose: () => {
+    input.setMenuActive(Boolean(settingsUI?.open || paused));
+  },
+  onProfileChange: () => {
+    if (net.connected) {
+      net.sendProfile({
+        callsign: settings.get('pilotCallsign'),
+        color: settings.get('pilotColor'),
+        droneId: settings.get('droneId'),
+      });
+    }
+  },
+  onHostRoomUpdate: ({ mapId, courseId, weatherMode, mode, spawnMode, laps, classRule }) => {
+    if (!net.connected || !net.isHost) return;
+    const targetMapId = mapId || settings.get('mapId');
+    let courseCode = '';
+    let courseName = 'Official Course';
+    if (courseId && courseId !== 'official') {
+      const saved = courseStore.getCourse(targetMapId, courseId);
+      if (saved) {
+        courseCode = encodeCourseShareCode({
+          mapId: targetMapId,
+          name: saved.name,
+          spawn: saved.spawn,
+          gates: saved.gates,
+        });
+        courseName = saved.name;
+      }
+      courseStore.setActiveCourseId(targetMapId, courseId);
+    } else {
+      courseStore.setActiveCourseId(targetMapId, 'official');
+    }
+    net.sendRoomUpdate({
+      mapId: targetMapId,
+      weatherMode,
+      mode,
+      spawnMode,
+      laps,
+      classRule,
+      courseCode,
+      courseName,
+    });
+  },
+  onStartRace: (laps) => {
+    if (net.connected && net.isHost) {
+      net.sendRaceStart(laps);
+    }
+  },
+  onFreeFly: () => {
+    if (net.connected && net.isHost) {
+      net.sendRaceAbort();
+    }
+  },
+  onLeaveRoom: () => {
+    const hadOverride = Boolean(mpCourseOverride);
+    net.disconnect();
+    remotePilots.clear();
+    mpCourseOverride = null;
+    lastSyncedCourseCode = '';
+    hostInitializedRoom = false;
+    resetMultiplayerRaceState();
+    lobbyUI?.updateLive(0, mpRace, race.gates.length);
+    if (hadOverride) {
+      loadMapSync(getMapDef(settings.get('mapId')), settings.get('droneId'));
+    }
+  },
+});
+
 settings.subscribe((_, changedKeys) => {
   applyAllSettings(changedKeys);
 });
@@ -615,6 +1024,19 @@ function toggleBlackboxOsd() {
   });
   if (!replay.active) {
     race.notifyBanner(next ? 'Blackbox OSD ON (K)' : 'Blackbox OSD OFF (K)', 1.1);
+  }
+}
+
+function toggleLobbyModal() {
+  if (!lobbyUI) return;
+  if (lobbyUI.open) {
+    lobbyUI.close();
+  } else {
+    paused = false;
+    if (settingsUI?.open) settingsUI.close();
+    exitSpecialModes();
+    lobbyUI.show();
+    input.setMenuActive(true);
   }
 }
 
@@ -766,9 +1188,14 @@ document.getElementById('hud-progress-btn')?.addEventListener('click', () => {
   settingsUI.setTabById('progress');
   input.setMenuActive(true);
 });
+document.getElementById('hud-lobby-btn')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  toggleLobbyModal();
+});
 document.getElementById('hud-settings-btn')?.addEventListener('click', () => {
   audio.playUiClick(true);
   paused = false;
+  if (lobbyUI?.open) lobbyUI.close();
   const isOpen = settingsUI.toggle();
   input.setMenuActive(isOpen);
 });
@@ -778,6 +1205,10 @@ document.getElementById('btn-resume')?.addEventListener('click', () => {
   audio.playUiClick(true);
   paused = false;
   input.setMenuActive(false);
+});
+document.getElementById('btn-pause-lobby')?.addEventListener('click', () => {
+  audio.playUiClick(true);
+  toggleLobbyModal();
 });
 document.getElementById('btn-restart')?.addEventListener('click', () => {
   audio.playUiClick(true);
@@ -853,7 +1284,7 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v6',
+  version: 'v7',
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
@@ -1000,14 +1431,36 @@ window.__WHOOP_SIM_STATE = () => ({
   },
   listSavedCourses: (mapId = settings.get('mapId')) => courseStore.listCourses(mapId),
   triggerRaceGatePassForTest: () => {
-    // Moves drone cleanly across Gate 1 plane to verify custom-course race timing pipeline
-    const g0 = race.gates[0];
+    // Moves drone cleanly across active gate plane to verify race timing pipeline
+    const g0 = race.gates[race.nextGateIndex] || race.gates[0];
     if (!g0) return null;
     const prev = g0.center.clone().addScaledVector(g0.normal, -0.4);
     const curr = g0.center.clone().addScaledVector(g0.normal, 0.4);
     physics.prevPosition.copy(prev);
     physics.position.copy(curr);
-    return race.update(1 / 120, prev, curr, physics.mode);
+    const ev = race.update(1 / 120, prev, curr, physics.mode);
+    handleLocalRaceEvent(ev);
+    return ev;
+  },
+  openLobby: (open = true) => {
+    if (open) {
+      if (!lobbyUI.open) toggleLobbyModal();
+    } else if (lobbyUI.open) {
+      lobbyUI.close();
+    }
+  },
+  multiplayer: {
+    connected: net.connected,
+    status: net.status,
+    roomCode: net.roomCode,
+    isHost: net.isHost,
+    slot: net.localSlot,
+    rttMs: net.rttMs,
+    peerCount: net.peers.length,
+    racePhase: mpRace.phase,
+    standings: mpRace.standings,
+    remotePilots: remotePilots.getDebugPeers(),
+    lobbyOpen: Boolean(lobbyUI?.open),
   },
   progressionSummary: () => race.getProgressionSummary(),
 });
@@ -1043,16 +1496,22 @@ function animate(now) {
   }
 
   if (!photoMode && !replay.active && !editor.active) {
+    if (actions.toggleLobby) {
+      toggleLobbyModal();
+    }
     if (actions.toggleEditor) {
+      if (lobbyUI?.open) lobbyUI.close();
       openEditorMode();
     }
     if (actions.openProgress) {
       paused = false;
+      if (lobbyUI?.open) lobbyUI.close();
       settingsUI.show();
       settingsUI.setTabById('progress');
       input.setMenuActive(true);
     }
     if (actions.toggleSettings) {
+      if (lobbyUI?.open) lobbyUI.close();
       if (settingsUI.open) {
         settingsUI.close();
         paused = false;
@@ -1073,7 +1532,9 @@ function animate(now) {
     }
 
     if (actions.togglePause) {
-      if (settingsUI.open) {
+      if (lobbyUI?.open) {
+        lobbyUI.close();
+      } else if (settingsUI.open) {
         settingsUI.close();
         paused = false;
         input.setMenuActive(false);
@@ -1106,8 +1567,12 @@ function animate(now) {
       crashed: false,
       dt: frameDt,
     });
-  } else if (settingsUI.open || paused) {
-    if (settingsUI.open) {
+  } else if (settingsUI.open || paused || lobbyUI.open) {
+    if (lobbyUI.open) {
+      if (nav.back) {
+        lobbyUI.close();
+      }
+    } else if (settingsUI.open) {
       settingsUI.handleNav(nav);
       settingsUI.updateLivePanels(frameDt);
     } else if (nav.back || nav.confirm) {
@@ -1115,8 +1580,12 @@ function animate(now) {
       input.setMenuActive(false);
     }
 
-    // Cinematic Menu Idle Orbit behind Pause and Settings!
+    // Cinematic Menu Idle Orbit behind Pause, Settings, and Lobby!
     world.updateAtmosphere(frameDt * 0.65);
+    if (net.connected) {
+      remotePilots.update(frameDt, physics.position);
+      lobbyUI.updateLive(frameDt, mpRace, race.gates.length);
+    }
     cameraRig.updateMenuOrbit(frameDt, world.drone?.group);
     audio.update({ throttle: 0, speed: 0, angSpeed: 0, windIntensity: 0, paused: true, crashed: false, dt: frameDt });
   } else {
@@ -1149,6 +1618,14 @@ function animate(now) {
           result.crashedNow ? 1.0 : result.impactStrength,
           cls.visual.accent
         );
+        if (net.connected && result.crashedNow) {
+          net.sendEvent({
+            kind: 'crash',
+            x: physics.position.x,
+            y: physics.position.y,
+            z: physics.position.z,
+          });
+        }
       }
 
       if (result.didAutoReset) {
@@ -1159,34 +1636,7 @@ function animate(now) {
       } else {
         const raceEvent = race.update(stepDt, physics.prevPosition, physics.position, physics.mode);
         if (raceEvent) {
-          if (raceEvent.type === 'lap_start') {
-            ghost.startLap(physics.position, physics.quaternion);
-            world.triggerGatePulse(raceEvent.gate, 0x2ee6c5);
-            hud.triggerSplitFlash('neutral');
-            audio.playGateChime(null);
-          } else if (raceEvent.type === 'gate') {
-            const faster =
-              raceEvent.deltaMs !== null && raceEvent.deltaMs !== undefined
-                ? raceEvent.deltaMs <= 0
-                : null;
-            world.triggerGatePulse(
-              raceEvent.gate,
-              faster === true ? 0x4ade80 : faster === false ? 0xf06565 : 0x2ee6c5
-            );
-            hud.triggerSplitFlash(faster === true ? 'faster' : faster === false ? 'slower' : 'neutral');
-            audio.playGateChime(faster);
-          } else if (raceEvent.type === 'lap') {
-            ghost.finishLap(raceEvent.lapMs, physics.position, physics.quaternion, raceEvent.isNewBest);
-            world.triggerGatePulse(raceEvent.gate, raceEvent.isNewBest ? 0xfacc15 : 0x2ee6c5);
-            hud.triggerSplitFlash('lap');
-            audio.playLapChime(raceEvent.isNewBest);
-          }
-
-          const schoolAlerts = school.onRaceEvent(raceEvent);
-          if (schoolAlerts.length > 0) {
-            race.notifyBanner(schoolAlerts[0], 2.8);
-            audio.playSchoolChime();
-          }
+          handleLocalRaceEvent(raceEvent);
         }
 
         if (race.lapRunning) {
@@ -1201,6 +1651,13 @@ function animate(now) {
             ev.comboCount,
             ev.trickId === 'matty_flip' || ev.trickId === 'trippy_spin'
           );
+          if (net.connected && mpRace.phase === 'lobby') {
+            net.sendEvent({
+              kind: 'trick',
+              trickName: ev.name || ev.trickId,
+              points: ev.points || 0,
+            });
+          }
         } else if (trickStep.comboLost) {
           audio.playComboLost();
         }
@@ -1218,6 +1675,33 @@ function animate(now) {
 
     replay.record(frameDt, physics, control, tricks);
     ghost.updatePlayback(race.lapRunning, race.currentLapMs, world.ghost?.group, world.friendGhost?.group);
+    if (mpRace.goBannerTimer > 0) {
+      mpRace.goBannerTimer = Math.max(0, mpRace.goBannerTimer - frameDt);
+    }
+    if (net.connected) {
+      if (mpRace.phase === 'countdown') {
+        const remMs = mpRace.startServerTime - net.getServerTime();
+        const sec = Math.ceil(remMs / 1000);
+        if (sec >= 1 && sec <= 3 && sec !== mpRace.lastBeepSec) {
+          mpRace.lastBeepSec = sec;
+          audio.playCountdownBeep(false);
+        }
+        if (remMs <= 0) {
+          mpRace.phase = 'racing';
+          mpRace.goBannerTimer = 0.8;
+          mpRace.raceStartMs = performance.now();
+          input.setThrottleLocked(false);
+          audio.playCountdownBeep(true);
+          sendLocalRaceProgress(false, 0, 0);
+        }
+      }
+      net.sendPose(frameDt, physics, settings.get('droneId'), mpRace.phase === 'racing');
+      const prox = remotePilots.update(frameDt, physics.position);
+      audio.updateRemoteProximity(prox.nearestDist, prox.nearestThrottle, prox.visibleCount > 0);
+      lobbyUI.updateLive(frameDt, mpRace, race.gates.length);
+    } else {
+      audio.updateRemoteProximity(999, 0, false);
+    }
     const atmEv = world.updateAtmosphere(frameDt);
     if (atmEv?.lightningTriggered) audio.playThunderRumble();
     world.updateActiveGateProximity(physics.position, race.pulsePhase);
@@ -1271,6 +1755,18 @@ function animate(now) {
   });
 
   renderer.render(scene, cameraRig.camera);
+}
+
+const invite = parseRoomInviteFromLocation();
+if (invite.roomCode || invite.relayOverride) {
+  lobbyUI.prefillInvite(invite);
+  if (invite.roomCode) {
+    if (invite.autoconnect) {
+      lobbyUI.connectToCode(invite.roomCode);
+    } else {
+      toggleLobbyModal();
+    }
+  }
 }
 
 syncHudAndRenderNow();

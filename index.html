@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Whoop Sim v6</title>
+  <title>Whoop Sim v7</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/styles.css">
   <script type="importmap">
@@ -70,6 +70,9 @@
           </button>
           <button id="hud-progress-btn" class="chip chip-btn" type="button" title="Career Progression & Medals (L)">
             PROGRESS
+          </button>
+          <button id="hud-lobby-btn" class="chip chip-btn chip-accent" type="button" title="Multiplayer Lobby (U)">
+            LOBBY
           </button>
           <button id="hud-settings-btn" class="chip chip-btn chip-accent" type="button" title="Open Settings (O, Tab, or D-pad Up)">
             SETTINGS
@@ -147,7 +150,7 @@
       </div>
 
       <div class="hint-chip">
-        HUD: I | Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | OSD: K | Editor: B | Progress: L | Replay: V | Photo: F | Audio: M
+        HUD: I | Lobby: U | Mode: 1 | Reset: R | Restart: T | Cam: C | Pause: P | Settings: O | OSD: K | Editor: B | Progress: L | Replay: V | Photo: F | Audio: M
       </div>
     </div>
   </div>
@@ -265,16 +268,156 @@
         <div><strong>D-pad Right / K</strong></div><div>Toggle Blackbox Telemetry OSD</div>
         <div><strong>L / V / F</strong></div><div>Progression / Replay / Photo Mode</div>
         <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
-        <div><strong>M / G / I</strong></div><div>Mute audio / School / Flight HUD</div>
+        <div><strong>M / G / I / U</strong></div><div>Mute audio / School / Flight HUD / Lobby</div>
       </div>
       <div class="pause-actions">
         <button id="btn-resume" type="button">Resume</button>
+        <button id="btn-pause-lobby" type="button">Multiplayer</button>
         <button id="btn-open-settings" type="button">Settings</button>
         <button id="btn-pause-editor" type="button">Track Editor</button>
         <button id="btn-pause-progress" type="button">Progress</button>
         <button id="btn-pause-replay" type="button">Replay</button>
         <button id="btn-pause-photo" type="button">Photo</button>
         <button id="btn-restart" type="button">Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multiplayer In-Flight Overlays (independent of #hud visibility, no backdrop-filter) -->
+  <div id="mp-countdown" class="mp-countdown" hidden>
+    <div id="mp-countdown-text" class="mp-countdown-text">3</div>
+  </div>
+
+  <aside id="mp-standings" class="mp-standings" aria-label="Multiplayer standings" hidden>
+    <div id="mp-standings-title" class="mp-standings-title">RACE</div>
+    <ul id="mp-standings-list" class="mp-standings-list"></ul>
+  </aside>
+
+  <div id="mp-trick-toast" class="mp-trick-toast" hidden></div>
+
+  <div id="mp-podium" class="mp-podium" hidden>
+    <div class="pause-card mp-podium-card">
+      <div class="pause-header">
+        <div class="pause-title">Race Results</div>
+        <span id="mp-podium-meta" class="mini-chip">FINISHED</span>
+      </div>
+      <div id="mp-podium-list" class="mp-podium-list"></div>
+      <div class="pause-actions">
+        <button id="btn-podium-rematch" class="chip-accent" type="button">Rematch</button>
+        <button id="btn-podium-free" type="button">Free Fly</button>
+        <button id="btn-podium-close" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multiplayer Lobby Modal (U) -->
+  <div id="lobby-overlay" hidden>
+    <div class="settings-card lobby-card" role="dialog" aria-modal="true" aria-label="Multiplayer Lobby">
+      <div class="settings-header">
+        <div class="pause-title">Multiplayer Lobby</div>
+        <span id="lobby-status-badge" class="mini-chip">OFFLINE</span>
+        <button id="btn-lobby-close" class="chip chip-btn" type="button">Fly (U)</button>
+      </div>
+
+      <div class="lobby-body">
+        <div class="lobby-section">
+          <div class="lobby-row">
+            <label class="lobby-label" for="lobby-callsign">Pilot Callsign</label>
+            <input id="lobby-callsign" class="text-input lobby-input" type="text" maxlength="12" placeholder="PILOT">
+          </div>
+          <div class="lobby-row">
+            <span class="lobby-label">LED / Canopy</span>
+            <div id="lobby-color-row" class="lobby-color-row"></div>
+          </div>
+        </div>
+
+        <div id="lobby-disconnected-view" class="lobby-section">
+          <div class="lobby-actions-split">
+            <button id="btn-lobby-create" class="setting-action-btn chip-accent" type="button">Create Room</button>
+            <div class="lobby-join-group">
+              <input id="lobby-join-code" class="text-input lobby-code-input" type="text" maxlength="96" placeholder="Room Code or Invite URL">
+              <button id="btn-lobby-join" class="setting-action-btn" type="button">Join Room</button>
+            </div>
+          </div>
+          <div class="lobby-relay-bar">
+            <button id="lobby-relay-toggle" class="chip chip-btn" type="button">Relay Server</button>
+            <span id="lobby-relay-hint" class="subpanel-note">Default: Cloud Relay (Workers)</span>
+          </div>
+          <div id="lobby-relay-wrap" class="lobby-relay-wrap" hidden>
+            <input id="lobby-relay-url" class="text-input" type="text" maxlength="200" placeholder="Blank for Cloud Relay, or ws://127.0.0.1:8787">
+          </div>
+        </div>
+
+        <div id="lobby-connected-view" class="lobby-section" hidden>
+          <div class="lobby-room-bar">
+            <div class="lobby-room-id-wrap">
+              <span class="lobby-label">ROOM</span>
+              <span id="lobby-room-code" class="lobby-room-code">----</span>
+              <span id="lobby-rtt" class="mini-chip">PING --ms</span>
+            </div>
+            <button id="btn-lobby-copy-invite" class="setting-action-btn" type="button">Copy Invite Link</button>
+          </div>
+
+          <div class="lobby-columns">
+            <div class="lobby-col">
+              <div class="lobby-col-title">Pilots (<span id="lobby-peer-count">0</span>/8)</div>
+              <ul id="lobby-roster" class="lobby-roster"></ul>
+            </div>
+
+            <div class="lobby-col">
+              <div class="lobby-col-title">Room Setup</div>
+              <div id="lobby-host-panel" class="lobby-host-panel">
+                <label class="lobby-field">
+                  <span>Map</span>
+                  <select id="lobby-map-select" class="editor-select"></select>
+                </label>
+                <label class="lobby-field">
+                  <span>Course</span>
+                  <select id="lobby-course-select" class="editor-select"></select>
+                </label>
+                <label class="lobby-field">
+                  <span>Weather</span>
+                  <select id="lobby-weather-select" class="editor-select">
+                    <option value="standard">Standard</option>
+                    <option value="alternate">Alternate</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
+                  <span>Mode</span>
+                  <select id="lobby-mode-select" class="editor-select">
+                    <option value="free">Free Fly</option>
+                    <option value="race">Race</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
+                  <span>Laps</span>
+                  <select id="lobby-laps-select" class="editor-select">
+                    <option value="1">1 Lap</option>
+                    <option value="3">3 Laps</option>
+                    <option value="5">5 Laps</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
+                  <span>Class Rule</span>
+                  <select id="lobby-class-rule-select" class="editor-select">
+                    <option value="open">Open Class</option>
+                    <option value="match">Match Host</option>
+                  </select>
+                </label>
+              </div>
+              <div id="lobby-guest-summary" class="lobby-guest-summary" hidden></div>
+            </div>
+          </div>
+
+          <div class="lobby-footer-actions">
+            <button id="btn-lobby-start-race" class="setting-action-btn chip-accent" type="button">Start Race</button>
+            <button id="btn-lobby-free-fly" class="setting-action-btn" type="button">Free Fly</button>
+            <button id="btn-lobby-leave" class="setting-action-btn" type="button">Leave Room</button>
+            <button id="btn-lobby-fly" class="setting-action-btn" type="button">Back to Flight</button>
+          </div>
+        </div>
+
+        <div id="lobby-error-msg" class="subpanel-note lobby-error" hidden></div>
       </div>
     </div>
   </div>

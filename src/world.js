@@ -33,7 +33,7 @@ import {
   mergeBufferGeometries,
 } from './geo.js';
 
-function disposeObjectTree(root, sharedSet) {
+export function disposeObjectTree(root, sharedSet) {
   if (!root) return;
   const seenMats = new Set();
   const seenGeos = new Set();
@@ -61,11 +61,12 @@ function disposeObjectTree(root, sharedSet) {
   });
 }
 
-function buildDroneMesh(droneId, ghostTint = null) {
+export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null) {
   const isGhost = ghostTint !== null;
   const cls = getDroneClass(droneId);
   const group = new THREE.Group();
   const scale = cls.visual.scale;
+  const accentHex = customAccentHex !== null ? customAccentHex : cls.visual.accent;
 
   const gBase = ghostTint === 'friend' ? 0xff70c8 : 0x7df9ff;
   const gCanopy = ghostTint === 'friend' ? 0xffb8e6 : 0xbefcff;
@@ -91,10 +92,10 @@ function buildDroneMesh(droneId, ghostTint = null) {
         depthWrite: false,
       })
     : new THREE.MeshStandardMaterial({
-        color: cls.visual.accent,
+        color: accentHex,
         roughness: 0.32,
         metalness: 0.18,
-        emissive: cls.visual.accent,
+        emissive: accentHex,
         emissiveIntensity: 0.38,
       });
 
@@ -111,7 +112,7 @@ function buildDroneMesh(droneId, ghostTint = null) {
   });
 
   const tailLedMat = new THREE.MeshBasicMaterial({
-    color: isGhost ? gBase : cls.visual.accent,
+    color: isGhost ? gBase : accentHex,
     transparent: isGhost,
     opacity: isGhost ? 0.75 : 1.0,
   });
@@ -238,9 +239,11 @@ export class WorldManager {
     this.droneRoot = new THREE.Group();
     this.ghostRoot = new THREE.Group();
     this.friendGhostRoot = new THREE.Group();
+    this.remotePilotsRoot = new THREE.Group();
     this.scene.add(this.droneRoot);
     this.scene.add(this.ghostRoot);
     this.scene.add(this.friendGhostRoot);
+    this.scene.add(this.remotePilotsRoot);
 
     this.sharedGlowTex = createRadialGlowTexture('#ffffff', 128);
     this.sharedGodRayTex = createGodRayTexture();
