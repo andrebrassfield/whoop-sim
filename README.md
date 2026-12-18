@@ -57,6 +57,7 @@ No installs, no admin rights, and no build step required.
   - Press **`U`** in flight (or click **`LOBBY`** in the HUD / Pause menu) to set your callsign and LED/canopy color, **Create Room** (4-character code + one-click `?room=` invite link), or join a buddy's lobby (up to 8 pilots).
   - **Fly Alongside Each Other**: Staggered launch slots, per-class remote drone meshes with additive tail beacons and distance-fading callsigns, 100ms interpolation over 20 Hz 32-byte binary WebSocket pose frames, remote crash debris bursts, and Free Fly trick callouts. Non-colliding remote drones prevent ping-jitter mid-air bumps.
   - **Synced Head-to-Head Races**: Host chooses any of the 8 maps, Official or custom `WS4C1` Track Editor courses, weather, Free Fly or Race mode (1/3/5 laps), and Open vs Match Host drone class. Starting a race snaps everyone to the grid, locks throttle for a clock-synced **3-2-1-GO!** countdown, displays a live standings pill, and opens a finish podium with one-click Rematch.
+  - **WW2 Gunship Dogfight Mode**: Pick the oversized **WW2 Gunship Quad** (`3.6x` scale armored X8 warbird with twin nose-mounted perforated-shroud WW2 machine guns, illuminated reflector sight, barrel heat gauge, and 600 RPM amber tracers) or click **Start Dogfight** in the Multiplayer Lobby. Fire with **`Space`**, **Left Click**, or **`R2`**, shoot down buddies (100 HP, 20 dmg/hit, 3s respawn, first to 10 kills wins), and track live Kills/Deaths on the standings pill.
   - **Zero-Regression Offline Solo + Local LAN Relay**: Solo flight makes zero network calls and keeps the exact v6 Fast-tier render budget. Includes `relay/` for both Cloudflare Workers + Durable Objects (`WhoopRoom` WebSocket Hibernation) and a zero-dependency local LAN/dev relay (`node relay/local_relay.mjs`).
 - **Clean v6 -> v7 Migration**: `whoop_sim_v7_settings` migrates saved v6 preferences cleanly (preserving Graphics tier, HUD, and OSD toggles) while adding `pilotCallsign`, `pilotColor`, and optional custom `relayUrl`.
 
@@ -172,3 +173,4 @@ No installs, no admin rights, and no build step required.
 | `K` | Toggle Blackbox Telemetry OSD (works in live flight and Replay) |
 | `L` | Open Career Progression & Medals screen |
 | `U` | Open / Close Multiplayer Lobby (in flight; inside Track Editor `U` flips gate direction) |
+| `Space` / Click / `R2` | Fire twin WW2 machine guns (when flying WW2 Gunship or in Dogfight mode) |

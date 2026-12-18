@@ -20,7 +20,7 @@ const VALID_MAPS = new Set([
   'red-rock-canyon',
   'metro-subway',
 ]);
-const VALID_DRONES = new Set(['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter']);
+const VALID_DRONES = new Set(['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter', 'gunship']);
 
 function defaultRoomState() {
   return {
@@ -42,7 +42,23 @@ function defaultRoomState() {
       startServerTime: 0,
       results: {},
     },
+    dogfight: {
+      active: false,
+      killLimit: 10,
+      winnerId: null,
+      scores: {},
+    },
   };
+}
+
+function sortDogfightScores(scoresMap) {
+  const list = Object.values(scoresMap || {});
+  list.sort((a, b) => {
+    if ((b.kills || 0) !== (a.kills || 0)) return (b.kills || 0) - (a.kills || 0);
+    if ((a.deaths || 0) !== (b.deaths || 0)) return (a.deaths || 0) - (b.deaths || 0);
+    return (a.slot || 0) - (b.slot || 0);
+  });
+  return list;
 }
 
 function sanitizeCallsign(raw) {
@@ -185,6 +201,12 @@ function broadcastRoomState(room) {
       startServerTime: room.state.race.startServerTime,
       standings: sortStandings(room.state.race.results),
     },
+    dogfight: {
+      active: Boolean(room.state.dogfight?.active),
+      killLimit: room.state.dogfight?.killLimit || 10,
+      winnerId: room.state.dogfight?.winnerId || null,
+      scores: sortDogfightScores(room.state.dogfight?.scores),
+    },
     peers: peers.map((p) => p.att),
     serverTime: Date.now(),
   });
@@ -221,6 +243,24 @@ function handleMessage(room, peer, opcode, payload) {
     if (room.state.hostId === peer.att.id) {
       room.state.settings.hostDroneId = peer.att.droneId;
     }
+    if (room.state.dogfight?.active) {
+      const sc = room.state.dogfight.scores;
+      if (sc[peer.att.id]) {
+        sc[peer.att.id].callsign = peer.att.callsign;
+        sc[peer.att.id].color = peer.att.color;
+      } else {
+        sc[peer.att.id] = {
+          id: peer.att.id,
+          slot: peer.att.slot,
+          callsign: peer.att.callsign,
+          color: peer.att.color,
+          kills: 0,
+          deaths: 0,
+          hp: 100,
+          alive: true,
+        };
+      }
+    }
     broadcastRoomState(room);
     return;
   }
@@ -236,7 +276,7 @@ function handleMessage(room, peer, opcode, payload) {
     if (next.spawnMode === 'race' || next.spawnMode === 'free') {
       s.spawnMode = next.spawnMode;
     }
-    if (next.mode === 'free' || next.mode === 'race') {
+    if (next.mode === 'free' || next.mode === 'race' || next.mode === 'dogfight') {
       s.mode = next.mode;
     }
     if (Number.isFinite(next.laps)) {
@@ -266,6 +306,12 @@ function handleMessage(room, peer, opcode, payload) {
     room.state.settings.laps = laps;
     room.state.settings.mode = 'race';
     room.state.settings.spawnMode = 'race';
+    room.state.dogfight = {
+      active: false,
+      killLimit: room.state.dogfight?.killLimit || 10,
+      winnerId: null,
+      scores: {},
+    };
     room.state.race = {
       phase: 'countdown',
       laps,
@@ -301,7 +347,122 @@ function handleMessage(room, peer, opcode, payload) {
       startServerTime: 0,
       results: {},
     };
+    room.state.dogfight = {
+      active: false,
+      killLimit: room.state.dogfight?.killLimit || 10,
+      winnerId: null,
+      scores: {},
+    };
     broadcastRoomState(room);
+    return;
+  }
+
+  if (msg.type === 'dogfight_start') {
+    if (room.state.hostId !== peer.att.id) return;
+    const killLimit = Number.isFinite(msg.killLimit)
+      ? Math.max(1, Math.min(25, Math.round(msg.killLimit)))
+      : 10;
+    room.state.settings.mode = 'dogfight';
+    room.state.settings.spawnMode = 'free';
+    room.state.settings.classRule = 'match';
+    room.state.settings.hostDroneId = 'gunship';
+    room.state.race = {
+      phase: 'lobby',
+      laps: room.state.settings.laps,
+      startServerTime: 0,
+      results: {},
+    };
+    const scores = {};
+    for (const p of getSortedPeers(room)) {
+      scores[p.att.id] = {
+        id: p.att.id,
+        slot: p.att.slot,
+        callsign: p.att.callsign,
+        color: p.att.color,
+        kills: 0,
+        deaths: 0,
+        hp: 100,
+        alive: true,
+      };
+    }
+    room.state.dogfight = {
+      active: true,
+      killLimit,
+      winnerId: null,
+      scores,
+    };
+    broadcastRoomState(room);
+    return;
+  }
+
+  if (msg.type === 'dogfight_hit') {
+    const df = room.state.dogfight;
+    if (!df?.active) return;
+    const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
+    if (!targetId || targetId === peer.att.id) return;
+    const target = df.scores[targetId];
+    const attacker = df.scores[peer.att.id];
+    if (!target || !attacker || !target.alive) return;
+    const dmg = Math.max(1, Math.min(50, Math.round(Number(msg.dmg) || 20)));
+    target.hp = Math.max(0, target.hp - dmg);
+    const x = Number(msg.x) || 0;
+    const y = Number(msg.y) || 0;
+    const z = Number(msg.z) || 0;
+
+    if (target.hp <= 0) {
+      target.alive = false;
+      target.deaths += 1;
+      attacker.kills += 1;
+      if (attacker.kills >= (df.killLimit || 10)) {
+        df.winnerId = attacker.id;
+        df.active = false;
+      }
+      broadcastJson(room, {
+        type: 'dogfight_event',
+        kind: 'kill',
+        attackerId: peer.att.id,
+        attackerCallsign: peer.att.callsign,
+        targetId,
+        targetCallsign: target.callsign,
+        dmg,
+        targetHp: 0,
+        x,
+        y,
+        z,
+        winnerId: df.winnerId,
+        scores: sortDogfightScores(df.scores),
+      });
+    } else {
+      broadcastJson(room, {
+        type: 'dogfight_event',
+        kind: 'hit',
+        attackerId: peer.att.id,
+        attackerCallsign: peer.att.callsign,
+        targetId,
+        targetCallsign: target.callsign,
+        dmg,
+        targetHp: target.hp,
+        x,
+        y,
+        z,
+        scores: sortDogfightScores(df.scores),
+      });
+    }
+    return;
+  }
+
+  if (msg.type === 'dogfight_respawn') {
+    const df = room.state.dogfight;
+    if (!df?.active || !df.scores[peer.att.id]) return;
+    df.scores[peer.att.id].hp = 100;
+    df.scores[peer.att.id].alive = true;
+    broadcastJson(room, {
+      type: 'dogfight_event',
+      kind: 'respawn',
+      id: peer.att.id,
+      hp: 100,
+      scores: sortDogfightScores(df.scores),
+    });
     return;
   }
 
@@ -442,6 +603,9 @@ server.on('upgrade', (req, socket) => {
     if (!room.peers.has(peer)) return;
     room.peers.delete(peer);
     delete room.state.race.results[peer.att.id];
+    if (room.state.dogfight?.scores) {
+      delete room.state.dogfight.scores[peer.att.id];
+    }
     broadcastRoomState(room);
   };
 

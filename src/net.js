@@ -67,6 +67,7 @@ export class MultiplayerClient {
     onRoomState = null,
     onPose = null,
     onStandings = null,
+    onDogfightEvent = null,
     onEvent = null,
     onError = null,
   } = {}) {
@@ -74,6 +75,7 @@ export class MultiplayerClient {
     this.onRoomState = onRoomState;
     this.onPose = onPose;
     this.onStandings = onStandings;
+    this.onDogfightEvent = onDogfightEvent;
     this.onEvent = onEvent;
     this.onError = onError;
 
@@ -89,6 +91,7 @@ export class MultiplayerClient {
     this.peers = [];
     this.roomSettings = null;
     this.roomRace = null;
+    this.roomDogfight = null;
 
     this.rttMs = 0;
     this.serverTimeOffsetMs = 0;
@@ -126,6 +129,7 @@ export class MultiplayerClient {
       vz: 0,
       throttle: 0,
       flags: 0,
+      isFiring: false,
       droneId: 'whoop',
     };
   }
@@ -240,6 +244,7 @@ export class MultiplayerClient {
     this.peers = [];
     this.roomSettings = null;
     this.roomRace = null;
+    this.roomDogfight = null;
   }
 
   _stopTimers() {
@@ -336,6 +341,7 @@ export class MultiplayerClient {
       this.peers = Array.isArray(msg.peers) ? msg.peers : [];
       this.roomSettings = msg.settings || null;
       this.roomRace = msg.race || null;
+      this.roomDogfight = msg.dogfight || null;
       const me = this.peers.find((p) => p.id === this.localId);
       if (me) this.localSlot = me.slot;
       this.onRoomState?.(msg);
@@ -350,6 +356,18 @@ export class MultiplayerClient {
         this.roomRace.standings = msg.standings;
       }
       this.onStandings?.(msg);
+      return;
+    }
+
+    if (msg.type === 'dogfight_event') {
+      if (this.roomDogfight && Array.isArray(msg.scores)) {
+        this.roomDogfight.scores = msg.scores;
+      }
+      if (this.roomDogfight && msg.winnerId !== undefined) {
+        this.roomDogfight.winnerId = msg.winnerId;
+        if (msg.winnerId) this.roomDogfight.active = false;
+      }
+      this.onDogfightEvent?.(msg);
       return;
     }
 
@@ -384,12 +402,13 @@ export class MultiplayerClient {
     p.vz = dv.getInt16(26, true) / 256;
     p.throttle = dv.getUint8(28) / 255;
     p.flags = dv.getUint8(29);
+    p.isFiring = (p.flags & 8) !== 0;
     const droneIdx = dv.getUint8(30);
     p.droneId = DRONE_CLASS_ORDER[droneIdx] || 'whoop';
     this.onPose?.(p);
   }
 
-  sendPose(dt, physics, droneId, isRacing = false, force = false) {
+  sendPose(dt, physics, droneId, isRacing = false, isFiring = false, force = false) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this._poseAccum += dt;
     if (!force && this._poseAccum < POSE_SEND_INTERVAL_S) return;
@@ -407,7 +426,8 @@ export class MultiplayerClient {
     const flags =
       (physics.crashed ? 1 : 0) |
       (physics.mode === 'acro' ? 2 : 0) |
-      (isRacing ? 4 : 0);
+      (isRacing ? 4 : 0) |
+      (isFiring ? 8 : 0);
     const droneIdx = Math.max(0, DRONE_CLASS_ORDER.indexOf(droneId));
 
     const dv = this._txView;
@@ -463,5 +483,17 @@ export class MultiplayerClient {
 
   sendEvent(eventData) {
     return this._sendJson({ type: 'event', ...eventData });
+  }
+
+  sendDogfightStart(killLimit = 10) {
+    return this._sendJson({ type: 'dogfight_start', killLimit });
+  }
+
+  sendDogfightHit({ targetId, dmg = 20, x = 0, y = 0, z = 0 }) {
+    return this._sendJson({ type: 'dogfight_hit', targetId, dmg, x, y, z });
+  }
+
+  sendDogfightRespawn() {
+    return this._sendJson({ type: 'dogfight_respawn' });
   }
 }

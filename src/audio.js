@@ -492,6 +492,87 @@ export class AudioEngine {
     }
   }
 
+  playWw2Gunshot(isRemote = false, distMeters = 0) {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    if (isRemote && distMeters >= 55) return;
+    const scale = isRemote ? Math.max(0.08, 1 - distMeters / 55) * 0.45 : 1.0;
+    const now = this.ctx.currentTime;
+
+    // Low mechanical WW2 cannon punch
+    const thump = this.ctx.createOscillator();
+    const tg = this.ctx.createGain();
+    thump.type = 'sawtooth';
+    thump.frequency.setValueAtTime(165, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.068);
+    tg.gain.setValueAtTime(0.0005, now);
+    tg.gain.linearRampToValueAtTime(0.11 * scale, now + 0.005);
+    tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.078);
+    thump.connect(tg);
+    tg.connect(this.masterGain);
+    thump.start(now);
+    thump.stop(now + 0.085);
+
+    // Filtered powder bark + metallic bolt clack
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isRemote ? 720 : 940, now);
+      bp.Q.value = 1.05;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0005, now);
+      ng.gain.linearRampToValueAtTime(0.13 * scale, now + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.095);
+    }
+
+    if (!isRemote) {
+      this.playTone(1850, 0.018, 0.022, 'square', 0.018);
+    }
+  }
+
+  playHitMarker(isKill = false) {
+    if (isKill) {
+      this.playTone(110, 0.22, 0.09, 'sawtooth', 0);
+      this.playTone(880, 0.08, 0.055, 'triangle', 0.02);
+      this.playTone(1320, 0.14, 0.06, 'triangle', 0.08);
+    } else {
+      this.playTone(1480, 0.045, 0.048, 'triangle', 0);
+      this.playTone(2220, 0.04, 0.036, 'sine', 0.015);
+    }
+  }
+
+  playDamageImpact() {
+    this.playTone(140, 0.12, 0.085, 'sawtooth', 0);
+    this.playTone(420, 0.055, 0.045, 'square', 0.01);
+  }
+
+  playOverheatHiss() {
+    if (!this.initialized || !this.ctx || !this.noiseBuffer || this.muted || this.ctx.state !== 'running') {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2200, now);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.07, now + 0.04);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    src.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.45);
+  }
+
   updateRemoteProximity(distMeters = 999, throttle = 0, active = false) {
     if (!this.initialized || !this.ctx || !this.remoteGain) return;
     const now = this.ctx.currentTime;

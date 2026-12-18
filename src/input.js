@@ -117,6 +117,8 @@ export class InputManager {
     this.photoModeActive = false;
     this.editorModeActive = false;
     this.throttleLocked = false;
+    this.mouseFireHeld = false;
+    this.testFireHeld = false;
 
     this.keys = new Set();
     this.pendingActions = {
@@ -220,6 +222,7 @@ export class InputManager {
       yaw: 0,
       pitch: 0,
       roll: 0,
+      fire: false,
       source: 'keyboard',
       controllerName: 'Keyboard',
       gamepadConnected: false,
@@ -235,6 +238,7 @@ export class InputManager {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onPointerDown = this._onPointerDown.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
     this._onGamepadConnected = this._onGamepadConnected.bind(this);
     this._onGamepadDisconnected = this._onGamepadDisconnected.bind(this);
@@ -242,6 +246,7 @@ export class InputManager {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('pointerdown', this._onPointerDown);
+    window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('gamepadconnected', this._onGamepadConnected);
     window.addEventListener('gamepaddisconnected', this._onGamepadDisconnected);
@@ -478,8 +483,21 @@ export class InputManager {
     if (this.onFirstGesture) this.onFirstGesture();
   }
 
-  _onPointerDown() {
+  _onPointerDown(event) {
     this._fireGesture();
+    if (
+      event?.button === 0 &&
+      event?.target?.id === 'sim-canvas' &&
+      !this.menuActive &&
+      !this.editorModeActive &&
+      !this.photoModeActive
+    ) {
+      this.mouseFireHeld = true;
+    }
+  }
+
+  _onPointerUp() {
+    this.mouseFireHeld = false;
   }
 
   _onKeyDown(event) {
@@ -594,6 +612,7 @@ export class InputManager {
 
   _onBlur() {
     this.keys.clear();
+    this.mouseFireHeld = false;
   }
 
   _onGamepadConnected(event) {
@@ -738,6 +757,7 @@ export class InputManager {
     let source = 'keyboard';
     let controllerName = 'Keyboard';
     let gamepadConnected = false;
+    let gamepadFire = false;
 
     // Prioritize WebHID if explicitly connected by user (bypasses Chrome Gamepad API DJI bug),
     // otherwise standard Gamepad API stays the zero-click default path.
@@ -842,6 +862,10 @@ export class InputManager {
           if (this._isButtonRising(rawButtons, GP_BUTTON.DPAD_RIGHT)) {
             actions.toggleBlackboxOsd = true;
           }
+          const r2Val = rawButtons[GP_BUTTON.R2]?.value ?? 0;
+          if (r2Val > 0.25 || this._isButtonPressed(rawButtons, GP_BUTTON.R2)) {
+            gamepadFire = true;
+          }
         }
       }
 
@@ -879,6 +903,12 @@ export class InputManager {
     this.state.yaw = yaw;
     this.state.pitch = pitch;
     this.state.roll = roll;
+    this.state.fire =
+      !this.menuActive &&
+      !this.editorModeActive &&
+      !this.photoModeActive &&
+      !this.throttleLocked &&
+      (this.keys.has('Space') || this.mouseFireHeld || gamepadFire || this.testFireHeld);
     this.state.source = source;
     this.state.gamepadConnected = gamepadConnected;
     this.state.controllerName = controllerName;
@@ -940,6 +970,7 @@ export class InputManager {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('pointerdown', this._onPointerDown);
+    window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('gamepadconnected', this._onGamepadConnected);
     window.removeEventListener('gamepaddisconnected', this._onGamepadDisconnected);

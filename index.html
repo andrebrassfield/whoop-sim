@@ -269,6 +269,7 @@
         <div><strong>L / V / F</strong></div><div>Progression / Replay / Photo Mode</div>
         <div><strong>Options / P or Esc</strong></div><div>Resume / Pause</div>
         <div><strong>M / G / I / U</strong></div><div>Mute audio / School / Flight HUD / Lobby</div>
+        <div><strong>Space / Click / R2</strong></div><div>Fire WW2 Machine Guns (Gunship)</div>
       </div>
       <div class="pause-actions">
         <button id="btn-resume" type="button">Resume</button>
@@ -281,6 +282,36 @@
         <button id="btn-restart" type="button">Restart</button>
       </div>
     </div>
+  </div>
+
+  <!-- WW2 Gunship Reflector Sight & Combat HUD (no backdrop-filter) -->
+  <div id="ww2-reticle" class="ww2-reticle" aria-hidden="true" hidden>
+    <div class="ww2-ring-outer"></div>
+    <div class="ww2-ring-inner"></div>
+    <div class="ww2-cross-h"></div>
+    <div class="ww2-cross-v"></div>
+    <div class="ww2-dot"></div>
+    <div id="ww2-hitmarker" class="ww2-hitmarker" hidden></div>
+  </div>
+
+  <div id="mp-damage-flash" class="mp-damage-flash" aria-hidden="true" hidden></div>
+
+  <div id="mp-respawn-banner" class="mp-respawn-banner" hidden>
+    <div id="mp-respawn-text" class="mp-respawn-text">SHOT DOWN | RESPAWNING IN 3s</div>
+  </div>
+
+  <div id="combat-hud" class="combat-hud" hidden>
+    <div class="combat-stat">
+      <span class="combat-label">HP</span>
+      <div class="combat-bar-track"><div id="combat-hp-fill" class="combat-hp-fill"></div></div>
+      <span id="combat-hp-val" class="combat-val">100</span>
+    </div>
+    <div class="combat-stat">
+      <span class="combat-label">MG HEAT</span>
+      <div class="combat-bar-track"><div id="combat-heat-fill" class="combat-heat-fill"></div></div>
+      <span id="combat-heat-val" class="combat-val">0%</span>
+    </div>
+    <div class="combat-hint">FIRE: SPACE / CLICK / R2</div>
   </div>
 
   <!-- Multiplayer In-Flight Overlays (independent of #hud visibility, no backdrop-filter) -->
@@ -298,7 +329,7 @@
   <div id="mp-podium" class="mp-podium" hidden>
     <div class="pause-card mp-podium-card">
       <div class="pause-header">
-        <div class="pause-title">Race Results</div>
+        <div id="mp-podium-title" class="pause-title">Race Results</div>
         <span id="mp-podium-meta" class="mini-chip">FINISHED</span>
       </div>
       <div id="mp-podium-list" class="mp-podium-list"></div>
@@ -387,6 +418,7 @@
                   <select id="lobby-mode-select" class="editor-select">
                     <option value="free">Free Fly</option>
                     <option value="race">Race</option>
+                    <option value="dogfight">Dogfight (WW2 MG)</option>
                   </select>
                 </label>
                 <label class="lobby-field">
@@ -410,6 +442,7 @@
           </div>
 
           <div class="lobby-footer-actions">
+            <button id="btn-lobby-start-dogfight" class="setting-action-btn chip-accent" type="button">Start Dogfight</button>
             <button id="btn-lobby-start-race" class="setting-action-btn chip-accent" type="button">Start Race</button>
             <button id="btn-lobby-free-fly" class="setting-action-btn" type="button">Free Fly</button>
             <button id="btn-lobby-leave" class="setting-action-btn" type="button">Leave Room</button>

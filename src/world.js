@@ -79,9 +79,9 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
         depthWrite: false,
       })
     : new THREE.MeshStandardMaterial({
-        color: 0x1a202c,
-        roughness: 0.42,
-        metalness: 0.35,
+        color: droneId === 'gunship' ? 0x3e4a35 : 0x1a202c,
+        roughness: droneId === 'gunship' ? 0.56 : 0.42,
+        metalness: droneId === 'gunship' ? 0.28 : 0.35,
       });
 
   const canopyMat = isGhost
@@ -148,6 +148,70 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     lipoBrick.position.set(0, 0.026, 0.028);
     group.add(cineBody, matteHood, lipoBrick);
   }
+  if (droneId === 'gunship') {
+    // Heavy armored WW2 warbird hull + twin nose-mounted perforated-shroud machine guns
+    const gunmetalMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.36, metalness: 0.68 });
+    const drumMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x4b5320, roughness: 0.58, metalness: 0.22 });
+    const brassMat = isGhost
+      ? canopyMat
+      : new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.35, metalness: 0.72 });
+
+    const hullBody = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.028, 0.11), frameMat);
+    hullBody.position.set(0, 0.014, 0);
+    const armorCowling = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.02, 0.074), canopyMat);
+    armorCowling.position.set(0, 0.03, -0.008);
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.006, 0.042), frameMat);
+    wingL.position.set(-0.054, 0.014, -0.006);
+    const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.006, 0.042), frameMat);
+    wingR.position.set(0.054, 0.014, -0.006);
+    const tipPodL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.012, 0.024), tailLedMat);
+    tipPodL.position.set(-0.08, 0.016, -0.006);
+    const tipPodR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.012, 0.024), tailLedMat);
+    tipPodR.position.set(0.08, 0.016, -0.006);
+    group.add(hullBody, armorCowling, wingL, wingR, tipPodL, tipPodR);
+
+    const gunTiltRad = (cls.camera.fpvUptiltDeg * Math.PI) / 180;
+    const barrelGeo = new THREE.CylinderGeometry(0.0042, 0.0046, 0.084, 8);
+    const shroudGeo = new THREE.CylinderGeometry(0.0068, 0.0068, 0.011, 8);
+    const hiderGeo = new THREE.CylinderGeometry(0.0055, 0.0038, 0.012, 8);
+    const receiverGeo = new THREE.BoxGeometry(0.016, 0.018, 0.042);
+    const drumGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.016, 10);
+    const brassGeo = new THREE.BoxGeometry(0.006, 0.004, 0.024);
+
+    for (const side of [-1, 1]) {
+      const gunMount = new THREE.Group();
+      gunMount.position.set(side * 0.036, -0.004, -0.048);
+      gunMount.rotation.x = gunTiltRad;
+
+      const receiver = new THREE.Mesh(receiverGeo, gunmetalMat);
+      receiver.position.set(0, 0, 0.012);
+      const barrel = new THREE.Mesh(barrelGeo, gunmetalMat);
+      barrel.rotation.x = Math.PI * 0.5;
+      barrel.position.set(0, 0.002, -0.044);
+      const hider = new THREE.Mesh(hiderGeo, gunmetalMat);
+      hider.rotation.x = Math.PI * 0.5;
+      hider.position.set(0, 0.002, -0.09);
+
+      const drum = new THREE.Mesh(drumGeo, drumMat);
+      drum.rotation.z = Math.PI * 0.5;
+      drum.position.set(side * 0.013, 0.001, 0.012);
+      const brassBelt = new THREE.Mesh(brassGeo, brassMat);
+      brassBelt.position.set(side * 0.005, 0.006, 0.012);
+
+      gunMount.add(receiver, barrel, hider, drum, brassBelt);
+      for (let r = 0; r < 3; r += 1) {
+        const shroud = new THREE.Mesh(shroudGeo, gunmetalMat);
+        shroud.rotation.x = Math.PI * 0.5;
+        shroud.position.set(0, 0.002, -0.022 - r * 0.019);
+        gunMount.add(shroud);
+      }
+      group.add(gunMount);
+    }
+  }
 
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.016, 10), lensMat);
   lens.rotation.x = Math.PI * 0.5 + (cls.camera.fpvUptiltDeg * Math.PI) / 180;
@@ -165,7 +229,9 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
         ? 0.074
         : droneId === 'cinelifter'
           ? 0.078
-          : 0.062;
+          : droneId === 'gunship'
+            ? 0.088
+            : 0.062;
   const offsets = [
     [-armDist, 0, -armDist],
     [armDist, 0, -armDist],
@@ -181,7 +247,9 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
         ? 0.092
         : droneId === 'cinelifter'
           ? 0.088
-          : 0.072;
+          : droneId === 'gunship'
+            ? 0.105
+            : 0.072;
   const propGeo = new THREE.BoxGeometry(propLen, 0.0016, 0.0085);
 
   if (droneId === 'whoop') {
@@ -195,8 +263,20 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
   } else {
     const armLen = armDist * 2.82;
     const armW =
-      droneId === 'cinelifter' ? 0.018 : droneId === 'seveninch' ? 0.015 : droneId === 'fiveinch' ? 0.014 : 0.009;
-    const armGeo = new THREE.BoxGeometry(armLen, droneId === 'cinelifter' ? 0.009 : 0.006, armW);
+      droneId === 'gunship'
+        ? 0.022
+        : droneId === 'cinelifter'
+          ? 0.018
+          : droneId === 'seveninch'
+            ? 0.015
+            : droneId === 'fiveinch'
+              ? 0.014
+              : 0.009;
+    const armGeo = new THREE.BoxGeometry(
+      armLen,
+      droneId === 'gunship' || droneId === 'cinelifter' ? 0.009 : 0.006,
+      armW
+    );
     const armA = new THREE.Mesh(armGeo, frameMat);
     armA.rotation.y = Math.PI * 0.25;
     const armB = new THREE.Mesh(armGeo, frameMat);
@@ -215,8 +295,8 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     group.add(prop);
     props.push(prop);
 
-    // X8 CineLifter coaxial lower counter-rotating props
-    if (droneId === 'cinelifter') {
+    // X8 CineLifter & Gunship coaxial lower counter-rotating props
+    if (droneId === 'cinelifter' || droneId === 'gunship') {
       const lowerProp = new THREE.Group();
       lowerProp.position.set(ox, oy - 0.01, oz);
       const lbA = new THREE.Mesh(propGeo, propMat);

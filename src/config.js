@@ -416,9 +416,82 @@ export const DRONE_CLASSES = {
       scale: 2.38,
     },
   },
+
+  gunship: {
+    id: 'gunship',
+    name: 'WW2 Gunship Quad',
+    shortName: 'GUNSHIP',
+    summary: 'Oversized heavy armored FPV warbird with twin nose-mounted WW2 machine guns (Fire: R2 / Space / Click).',
+    mass: 3.4,
+    radius: 0.36,
+    hoverThrottle: 0.38,
+    medalTimeScale: 0.76,
+    thrustLinear: 1.15,
+    thrustQuadratic: 4.35,
+    linearDrag: 0.22,
+    quadraticDrag: 0.075,
+    rateResponseTau: 0.032,
+    spoolUpTau: 0.03,
+    spoolDownTau: 0.045,
+    punchGain: 0.2,
+    punchDecay: 3.0,
+    angularDamping: 3.4,
+    tumbleAngularDamping: 1.7,
+    propwashStrength: 0.55,
+    crashFloorSpeed: 4.4,
+    tumbleSpeedThreshold: 2.8,
+    battery: {
+      cells: 6,
+      fullCellV: 4.2,
+      nominalCellV: 3.8,
+      lowCellV: 3.45,
+      emptyCellV: 3.25,
+      sagPerThrottleV: 0.5,
+      drainSeconds: 360,
+    },
+    rates: {
+      pitchRollCenter: 180,
+      pitchRollMax: 620,
+      pitchRollExpo: 0.34,
+      yawCenter: 150,
+      yawMax: 440,
+      yawExpo: 0.3,
+    },
+    angle: {
+      maxTiltDeg: 48,
+      expo: 0.2,
+      levelKp: 8.6,
+      maxCorrectionDegPerSec: 460,
+    },
+    camera: {
+      fpvFov: 112,
+      fpvUptiltDeg: 22,
+      fpvOffset: { x: 0, y: 0.095, z: -0.15 },
+      buzzAmpPos: 0.0014,
+      buzzAmpRot: 0.004,
+      chaseDistance: 3.4,
+      chaseHeight: 1.05,
+    },
+    audio: {
+      baseHz: 54,
+      spanHz: 220,
+      harmMult: 1.65,
+      subMult: 0.5,
+      filterBaseHz: 210,
+      filterSpanHz: 360,
+      filterQ: 1.0,
+      waveA: 'sawtooth',
+      waveB: 'triangle',
+      gainScale: 1.18,
+    },
+    visual: {
+      accent: 0xf59e42,
+      scale: 3.6,
+    },
+  },
 };
 
-export const DRONE_CLASS_ORDER = ['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter'];
+export const DRONE_CLASS_ORDER = ['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter', 'gunship'];
 
 // Authentic Betaflight Actual Rates presets (including exact Betaflight 4.3-4.5 factory defaults: 70 / 670 / 0.00).
 export const RATES_PRESETS = {

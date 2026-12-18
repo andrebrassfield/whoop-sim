@@ -154,6 +154,9 @@ export class RemotePilotsManager {
           lastRxMs: 0,
           throttle: 0,
           crashed: false,
+          isFiring: false,
+          worldPos: new THREE.Vector3(),
+          worldQuat: new THREE.Quaternion(),
           visual: this._buildPeerVisuals(meta),
         };
         this.peers.set(meta.slot, entry);
@@ -302,8 +305,11 @@ export class RemotePilotsManager {
       visibleCount += 1;
       v.root.position.copy(this._tmpPos);
       v.meshObj.group.quaternion.copy(this._qA);
+      entry.worldPos.copy(this._tmpPos);
+      entry.worldQuat.copy(this._qA);
       entry.throttle = sampled.throttle;
       entry.crashed = (sampled.flags & 1) !== 0;
+      entry.isFiring = (sampled.flags & 8) !== 0;
 
       // Spin props proportionally to remote pilot throttle
       const spinSpeed = 16 + sampled.throttle * 105;
@@ -350,6 +356,24 @@ export class RemotePilotsManager {
     }
 
     return { nearestDist, nearestThrottle, visibleCount };
+  }
+
+  getCombatTargets() {
+    const targets = [];
+    for (const entry of this.peers.values()) {
+      if (!entry.visual?.root?.visible) continue;
+      targets.push({
+        id: entry.id,
+        slot: entry.slot,
+        callsign: entry.callsign,
+        color: entry.color,
+        droneId: entry.droneId,
+        position: entry.worldPos,
+        quaternion: entry.worldQuat,
+        isFiring: entry.isFiring,
+      });
+    }
+    return targets;
   }
 
   getDebugPeers() {

@@ -13,6 +13,7 @@ export class LobbyUI {
     onClose,
     onHostRoomUpdate,
     onStartRace,
+    onStartDogfight,
     onFreeFly,
     onProfileChange,
     onLeaveRoom,
@@ -23,6 +24,7 @@ export class LobbyUI {
     this.onClose = onClose;
     this.onHostRoomUpdate = onHostRoomUpdate;
     this.onStartRace = onStartRace;
+    this.onStartDogfight = onStartDogfight;
     this.onFreeFly = onFreeFly;
     this.onProfileChange = onProfileChange;
     this.onLeaveRoom = onLeaveRoom;
@@ -64,6 +66,7 @@ export class LobbyUI {
     this.selLaps = document.getElementById('lobby-laps-select');
     this.selClassRule = document.getElementById('lobby-class-rule-select');
 
+    this.btnStartDogfight = document.getElementById('btn-lobby-start-dogfight');
     this.btnStartRace = document.getElementById('btn-lobby-start-race');
     this.btnFreeFly = document.getElementById('btn-lobby-free-fly');
     this.btnLeave = document.getElementById('btn-lobby-leave');
@@ -79,6 +82,7 @@ export class LobbyUI {
     this.elTrickToast = document.getElementById('mp-trick-toast');
 
     this.elPodium = document.getElementById('mp-podium');
+    this.elPodiumTitle = document.getElementById('mp-podium-title');
     this.elPodiumMeta = document.getElementById('mp-podium-meta');
     this.elPodiumList = document.getElementById('mp-podium-list');
     this.btnPodiumRematch = document.getElementById('btn-podium-rematch');
@@ -209,6 +213,12 @@ export class LobbyUI {
     this.selLaps?.addEventListener('change', emitHostPatch);
     this.selClassRule?.addEventListener('change', emitHostPatch);
 
+    this.btnStartDogfight?.addEventListener('click', () => {
+      if (!this.net.connected || !this.net.isHost) return;
+      this.podiumDismissed = false;
+      this.onStartDogfight?.(10);
+    });
+
     this.btnStartRace?.addEventListener('click', () => {
       if (!this.net.connected || !this.net.isHost) return;
       const laps = Number(this.selLaps?.value || 3);
@@ -231,8 +241,12 @@ export class LobbyUI {
       this.podiumDismissed = false;
       if (this.elPodium) this.elPodium.hidden = true;
       if (this.net.isHost) {
-        const laps = Number(this.selLaps?.value || this.net.roomSettings?.laps || 3);
-        this.onStartRace?.(laps);
+        if (this.net.roomSettings?.mode === 'dogfight' || this.net.roomDogfight?.winnerId) {
+          this.onStartDogfight?.(this.net.roomDogfight?.killLimit || 10);
+        } else {
+          const laps = Number(this.selLaps?.value || this.net.roomSettings?.laps || 3);
+          this.onStartRace?.(laps);
+        }
       }
     });
 
@@ -406,6 +420,7 @@ export class LobbyUI {
     const isHost = this.net.isHost;
     if (this.elHostPanel) this.elHostPanel.hidden = !isHost;
     if (this.elGuestSummary) this.elGuestSummary.hidden = isHost;
+    if (this.btnStartDogfight) this.btnStartDogfight.hidden = !isHost;
     if (this.btnStartRace) this.btnStartRace.hidden = !isHost;
     if (this.btnFreeFly) this.btnFreeFly.hidden = !isHost;
 
@@ -420,13 +435,18 @@ export class LobbyUI {
     } else if (this.elGuestSummary) {
       const mapName = MAPS[rs.mapId]?.name || rs.mapId || 'Neon Bando';
       const courseName = rs.courseName || 'Official Course';
-      const modeLabel = rs.mode === 'race' ? `Race (${rs.laps || 3} Laps)` : 'Free Fly';
+      const modeLabel =
+        rs.mode === 'dogfight'
+          ? 'Dogfight (WW2 Gunships)'
+          : rs.mode === 'race'
+            ? `Race (${rs.laps || 3} Laps)`
+            : 'Free Fly';
       const classLabel = rs.classRule === 'match' ? `Match Host (${DRONE_CLASSES[rs.hostDroneId]?.shortName || 'WHOOP'})` : 'Open Class';
       this.elGuestSummary.textContent = `Map: ${mapName} | Course: ${courseName} | Mode: ${modeLabel} | Class: ${classLabel} | Waiting on host`;
     }
   }
 
-  updateLive(dt, mpRace, gateCount) {
+  updateLive(dt, mpRace, gateCount, mpDogfight = null) {
     if (this._trickToastTimer > 0) {
       this._trickToastTimer = Math.max(0, this._trickToastTimer - dt);
       if (this._trickToastTimer === 0 && this.elTrickToast) {
@@ -470,81 +490,142 @@ export class LobbyUI {
       this.elCountdown.hidden = true;
     }
 
-    // Standings pill during countdown, racing, or finished
-    const showStandings =
-      mpRace.phase === 'countdown' || mpRace.phase === 'racing' || mpRace.phase === 'finished';
+    // Standings pill during Dogfight or Race
+    const dfActive = Boolean(mpDogfight?.active);
+    const dfFinished = Boolean(mpDogfight?.winnerId);
+    const showRaceStandings =
+      !dfActive &&
+      (mpRace.phase === 'countdown' || mpRace.phase === 'racing' || mpRace.phase === 'finished');
+    const showStandings = dfActive || showRaceStandings;
+
     if (this.elStandings) {
       this.elStandings.hidden = !showStandings;
     }
     if (showStandings && this.elStandingsList) {
-      const rows = mpRace.standings || [];
-      const sig = `${mpRace.phase}|${mpRace.laps}|${rows
-        .map((r) => `${r.id}:${r.lap}:${r.gateIndex}:${r.finished ? r.totalMs : r.gatesPassed}`)
-        .join(',')}`;
-      if (sig !== this._lastStandingsSig) {
-        this._lastStandingsSig = sig;
-        if (this.elStandingsTitle) {
-          this.elStandingsTitle.textContent =
-            mpRace.phase === 'finished'
-              ? `ROOM ${this.net.roomCode} FINISHED`
-              : `RACE ${mpRace.laps} LAPS | ${this.net.roomCode}`;
-        }
-        this.elStandingsList.innerHTML = '';
-        rows.forEach((r, idx) => {
-          const li = document.createElement('li');
-          li.className = 'mp-standing-row';
-          const left = document.createElement('span');
-          left.className = 'mp-standing-name';
-          const dot = document.createElement('span');
-          dot.className = 'lobby-peer-dot';
-          dot.style.background = r.color || '#2ee6c5';
-          const txt = document.createElement('span');
-          txt.textContent = `P${idx + 1} ${r.callsign}`;
-          left.append(dot, txt);
+      if (dfActive) {
+        const rows = mpDogfight.scores || [];
+        const sig = `df|${mpDogfight.killLimit}|${rows.map((r) => `${r.id}:${r.kills}:${r.deaths}:${r.hp}`).join(',')}`;
+        if (sig !== this._lastStandingsSig) {
+          this._lastStandingsSig = sig;
+          if (this.elStandingsTitle) {
+            this.elStandingsTitle.textContent = `DOGFIGHT (TO ${mpDogfight.killLimit}) | ${this.net.roomCode}`;
+          }
+          this.elStandingsList.innerHTML = '';
+          rows.forEach((r, idx) => {
+            const li = document.createElement('li');
+            li.className = 'mp-standing-row';
+            const left = document.createElement('span');
+            left.className = 'mp-standing-name';
+            const dot = document.createElement('span');
+            dot.className = 'lobby-peer-dot';
+            dot.style.background = r.color || '#2ee6c5';
+            const txt = document.createElement('span');
+            txt.textContent = `P${idx + 1} ${r.callsign}`;
+            left.append(dot, txt);
 
-          const meta = document.createElement('span');
-          meta.className = 'mp-standing-meta';
-          meta.textContent = r.finished
-            ? formatLapTime(r.totalMs)
-            : `L${r.lap} G${Math.min(gateCount, (r.gateIndex || 0) + 1)}`;
-          li.append(left, meta);
-          this.elStandingsList.appendChild(li);
-        });
+            const meta = document.createElement('span');
+            meta.className = 'mp-standing-meta';
+            meta.textContent = `${r.kills}K / ${r.deaths}D`;
+            li.append(left, meta);
+            this.elStandingsList.appendChild(li);
+          });
+        }
+      } else {
+        const rows = mpRace.standings || [];
+        const sig = `${mpRace.phase}|${mpRace.laps}|${rows
+          .map((r) => `${r.id}:${r.lap}:${r.gateIndex}:${r.finished ? r.totalMs : r.gatesPassed}`)
+          .join(',')}`;
+        if (sig !== this._lastStandingsSig) {
+          this._lastStandingsSig = sig;
+          if (this.elStandingsTitle) {
+            this.elStandingsTitle.textContent =
+              mpRace.phase === 'finished'
+                ? `ROOM ${this.net.roomCode} FINISHED`
+                : `RACE ${mpRace.laps} LAPS | ${this.net.roomCode}`;
+          }
+          this.elStandingsList.innerHTML = '';
+          rows.forEach((r, idx) => {
+            const li = document.createElement('li');
+            li.className = 'mp-standing-row';
+            const left = document.createElement('span');
+            left.className = 'mp-standing-name';
+            const dot = document.createElement('span');
+            dot.className = 'lobby-peer-dot';
+            dot.style.background = r.color || '#2ee6c5';
+            const txt = document.createElement('span');
+            txt.textContent = `P${idx + 1} ${r.callsign}`;
+            left.append(dot, txt);
+
+            const meta = document.createElement('span');
+            meta.className = 'mp-standing-meta';
+            meta.textContent = r.finished
+              ? formatLapTime(r.totalMs)
+              : `L${r.lap} G${Math.min(gateCount, (r.gateIndex || 0) + 1)}`;
+            li.append(left, meta);
+            this.elStandingsList.appendChild(li);
+          });
+        }
       }
     }
 
-    // Podium modal
-    const showPodium =
-      !this.podiumDismissed &&
+    // Podium modal (Dogfight Victory or Race Results)
+    const showRacePodium =
+      !dfActive &&
+      !dfFinished &&
       (mpRace.localFinished || mpRace.phase === 'finished') &&
       mpRace.phase !== 'lobby' &&
       mpRace.phase !== 'countdown';
+    const showPodium = !this.podiumDismissed && (dfFinished || showRacePodium);
     if (this.elPodium) {
       this.elPodium.hidden = !showPodium;
     }
     if (showPodium && this.elPodiumList) {
-      const rows = mpRace.standings || [];
-      const sig = rows.map((r) => `${r.id}:${r.finished}:${r.totalMs}:${r.gatesPassed}`).join('|');
-      if (sig !== this._lastPodiumSig) {
-        this._lastPodiumSig = sig;
-        if (this.elPodiumMeta) {
-          this.elPodiumMeta.textContent = `${this.net.roomCode} | ${mpRace.laps} LAPS`;
+      if (dfFinished) {
+        const rows = mpDogfight.scores || [];
+        const sig = `df_pod|${mpDogfight.winnerId}|${rows.map((r) => `${r.id}:${r.kills}:${r.deaths}`).join('|')}`;
+        if (sig !== this._lastPodiumSig) {
+          this._lastPodiumSig = sig;
+          if (this.elPodiumTitle) this.elPodiumTitle.textContent = 'Dogfight Victory';
+          if (this.elPodiumMeta) this.elPodiumMeta.textContent = `${this.net.roomCode} | TO ${mpDogfight.killLimit}`;
+          if (this.btnPodiumRematch) this.btnPodiumRematch.hidden = !this.net.isHost;
+          if (this.btnPodiumFree) this.btnPodiumFree.hidden = !this.net.isHost;
+          this.elPodiumList.innerHTML = '';
+          rows.forEach((r, idx) => {
+            const row = document.createElement('div');
+            row.className = `mp-podium-row${idx === 0 ? ' winner' : ''}`;
+            const left = document.createElement('span');
+            left.textContent = `P${idx + 1}  ${r.callsign}`;
+            const right = document.createElement('span');
+            right.textContent = `${r.kills} Kills / ${r.deaths} Deaths`;
+            row.append(left, right);
+            this.elPodiumList.appendChild(row);
+          });
         }
-        if (this.btnPodiumRematch) this.btnPodiumRematch.hidden = !this.net.isHost;
-        if (this.btnPodiumFree) this.btnPodiumFree.hidden = !this.net.isHost;
-        this.elPodiumList.innerHTML = '';
-        rows.forEach((r, idx) => {
-          const row = document.createElement('div');
-          row.className = `mp-podium-row${idx === 0 && r.finished ? ' winner' : ''}`;
-          const left = document.createElement('span');
-          left.textContent = `P${idx + 1}  ${r.callsign} (${DRONE_CLASSES[r.droneId]?.shortName || r.droneId})`;
-          const right = document.createElement('span');
-          right.textContent = r.finished
-            ? `${formatLapTime(r.totalMs)}${r.bestLapMs ? ` (Best ${formatLapTime(r.bestLapMs)})` : ''}`
-            : `Racing L${r.lap} G${(r.gateIndex || 0) + 1}`;
-          row.append(left, right);
-          this.elPodiumList.appendChild(row);
-        });
+      } else {
+        const rows = mpRace.standings || [];
+        const sig = rows.map((r) => `${r.id}:${r.finished}:${r.totalMs}:${r.gatesPassed}`).join('|');
+        if (sig !== this._lastPodiumSig) {
+          this._lastPodiumSig = sig;
+          if (this.elPodiumTitle) this.elPodiumTitle.textContent = 'Race Results';
+          if (this.elPodiumMeta) {
+            this.elPodiumMeta.textContent = `${this.net.roomCode} | ${mpRace.laps} LAPS`;
+          }
+          if (this.btnPodiumRematch) this.btnPodiumRematch.hidden = !this.net.isHost;
+          if (this.btnPodiumFree) this.btnPodiumFree.hidden = !this.net.isHost;
+          this.elPodiumList.innerHTML = '';
+          rows.forEach((r, idx) => {
+            const row = document.createElement('div');
+            row.className = `mp-podium-row${idx === 0 && r.finished ? ' winner' : ''}`;
+            const left = document.createElement('span');
+            left.textContent = `P${idx + 1}  ${r.callsign} (${DRONE_CLASSES[r.droneId]?.shortName || r.droneId})`;
+            const right = document.createElement('span');
+            right.textContent = r.finished
+              ? `${formatLapTime(r.totalMs)}${r.bestLapMs ? ` (Best ${formatLapTime(r.bestLapMs)})` : ''}`
+              : `Racing L${r.lap} G${(r.gateIndex || 0) + 1}`;
+            row.append(left, right);
+            this.elPodiumList.appendChild(row);
+          });
+        }
       }
     }
   }

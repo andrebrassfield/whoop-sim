@@ -29,6 +29,7 @@ const CLASS_PIP_LABELS = {
   fiveinch: '5"',
   seveninch: '7"',
   cinelifter: 'X8',
+  gunship: 'WW2',
 };
 
 export class SettingsUI {

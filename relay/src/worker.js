@@ -13,7 +13,7 @@ const VALID_MAPS = new Set([
   'red-rock-canyon',
   'metro-subway',
 ]);
-const VALID_DRONES = new Set(['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter']);
+const VALID_DRONES = new Set(['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter', 'gunship']);
 const MAX_PEERS = 8;
 
 const CORS_HEADERS = {
@@ -42,7 +42,23 @@ function defaultRoomState() {
       startServerTime: 0,
       results: {},
     },
+    dogfight: {
+      active: false,
+      killLimit: 10,
+      winnerId: null,
+      scores: {},
+    },
   };
+}
+
+function sortDogfightScores(scoresMap) {
+  const list = Object.values(scoresMap || {});
+  list.sort((a, b) => {
+    if ((b.kills || 0) !== (a.kills || 0)) return (b.kills || 0) - (a.kills || 0);
+    if ((a.deaths || 0) !== (b.deaths || 0)) return (a.deaths || 0) - (b.deaths || 0);
+    return (a.slot || 0) - (b.slot || 0);
+  });
+  return list;
 }
 
 function sanitizeCallsign(raw) {
@@ -180,6 +196,12 @@ export class WhoopRoom extends DurableObject {
         startServerTime: this.roomState.race.startServerTime,
         standings: sortStandings(this.roomState.race.results),
       },
+      dogfight: {
+        active: Boolean(this.roomState.dogfight?.active),
+        killLimit: this.roomState.dogfight?.killLimit || 10,
+        winnerId: this.roomState.dogfight?.winnerId || null,
+        scores: sortDogfightScores(this.roomState.dogfight?.scores),
+      },
       peers: peers.map((p) => p.att),
       serverTime: Date.now(),
     });
@@ -278,6 +300,24 @@ export class WhoopRoom extends DurableObject {
       if (this.roomState.hostId === att.id) {
         this.roomState.settings.hostDroneId = att.droneId;
       }
+      if (this.roomState.dogfight?.active) {
+        const sc = this.roomState.dogfight.scores;
+        if (sc[att.id]) {
+          sc[att.id].callsign = att.callsign;
+          sc[att.id].color = att.color;
+        } else {
+          sc[att.id] = {
+            id: att.id,
+            slot: att.slot,
+            callsign: att.callsign,
+            color: att.color,
+            kills: 0,
+            deaths: 0,
+            hp: 100,
+            alive: true,
+          };
+        }
+      }
       this._broadcastRoomState();
       return;
     }
@@ -293,7 +333,7 @@ export class WhoopRoom extends DurableObject {
       if (next.spawnMode === 'race' || next.spawnMode === 'free') {
         s.spawnMode = next.spawnMode;
       }
-      if (next.mode === 'free' || next.mode === 'race') {
+      if (next.mode === 'free' || next.mode === 'race' || next.mode === 'dogfight') {
         s.mode = next.mode;
       }
       if (Number.isFinite(next.laps)) {
@@ -323,6 +363,12 @@ export class WhoopRoom extends DurableObject {
       this.roomState.settings.laps = laps;
       this.roomState.settings.mode = 'race';
       this.roomState.settings.spawnMode = 'race';
+      this.roomState.dogfight = {
+        active: false,
+        killLimit: this.roomState.dogfight?.killLimit || 10,
+        winnerId: null,
+        scores: {},
+      };
       this.roomState.race = {
         phase: 'countdown',
         laps,
@@ -359,7 +405,125 @@ export class WhoopRoom extends DurableObject {
         startServerTime: 0,
         results: {},
       };
+      this.roomState.dogfight = {
+        active: false,
+        killLimit: this.roomState.dogfight?.killLimit || 10,
+        winnerId: null,
+        scores: {},
+      };
       this._broadcastRoomState();
+      return;
+    }
+
+    if (msg.type === 'dogfight_start') {
+      if (this.roomState.hostId !== att.id) return;
+      const killLimit = Number.isFinite(msg.killLimit)
+        ? Math.max(1, Math.min(25, Math.round(msg.killLimit)))
+        : 10;
+      this.roomState.settings.mode = 'dogfight';
+      this.roomState.settings.spawnMode = 'free';
+      this.roomState.settings.classRule = 'match';
+      this.roomState.settings.hostDroneId = 'gunship';
+      this.roomState.race = {
+        phase: 'lobby',
+        laps: this.roomState.settings.laps,
+        startServerTime: 0,
+        results: {},
+      };
+      const scores = {};
+      for (const p of this._getPeers()) {
+        scores[p.att.id] = {
+          id: p.att.id,
+          slot: p.att.slot,
+          callsign: p.att.callsign,
+          color: p.att.color,
+          kills: 0,
+          deaths: 0,
+          hp: 100,
+          alive: true,
+        };
+      }
+      this.roomState.dogfight = {
+        active: true,
+        killLimit,
+        winnerId: null,
+        scores,
+      };
+      this._broadcastRoomState();
+      return;
+    }
+
+    if (msg.type === 'dogfight_hit') {
+      const df = this.roomState.dogfight;
+      if (!df?.active) return;
+      const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
+      if (!targetId || targetId === att.id) return;
+      const target = df.scores[targetId];
+      const attacker = df.scores[att.id];
+      if (!target || !attacker || !target.alive) return;
+      const dmg = Math.max(1, Math.min(50, Math.round(Number(msg.dmg) || 20)));
+      target.hp = Math.max(0, target.hp - dmg);
+      const x = Number(msg.x) || 0;
+      const y = Number(msg.y) || 0;
+      const z = Number(msg.z) || 0;
+
+      if (target.hp <= 0) {
+        target.alive = false;
+        target.deaths += 1;
+        attacker.kills += 1;
+        if (attacker.kills >= (df.killLimit || 10)) {
+          df.winnerId = attacker.id;
+          df.active = false;
+        }
+        this._persistState();
+        this._broadcastJson({
+          type: 'dogfight_event',
+          kind: 'kill',
+          attackerId: att.id,
+          attackerCallsign: att.callsign,
+          targetId,
+          targetCallsign: target.callsign,
+          dmg,
+          targetHp: 0,
+          x,
+          y,
+          z,
+          winnerId: df.winnerId,
+          scores: sortDogfightScores(df.scores),
+        });
+      } else {
+        this._persistState();
+        this._broadcastJson({
+          type: 'dogfight_event',
+          kind: 'hit',
+          attackerId: att.id,
+          attackerCallsign: att.callsign,
+          targetId,
+          targetCallsign: target.callsign,
+          dmg,
+          targetHp: target.hp,
+          x,
+          y,
+          z,
+          scores: sortDogfightScores(df.scores),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'dogfight_respawn') {
+      const df = this.roomState.dogfight;
+      if (!df?.active || !df.scores[att.id]) return;
+      df.scores[att.id].hp = 100;
+      df.scores[att.id].alive = true;
+      this._persistState();
+      this._broadcastJson({
+        type: 'dogfight_event',
+        kind: 'respawn',
+        id: att.id,
+        hp: 100,
+        scores: sortDogfightScores(df.scores),
+      });
       return;
     }
 
@@ -429,6 +593,9 @@ export class WhoopRoom extends DurableObject {
     if (att?.id && this.roomState.race?.results) {
       delete this.roomState.race.results[att.id];
     }
+    if (att?.id && this.roomState.dogfight?.scores) {
+      delete this.roomState.dogfight.scores[att.id];
+    }
     this._broadcastRoomState();
   }
 
@@ -436,6 +603,9 @@ export class WhoopRoom extends DurableObject {
     const att = ws.deserializeAttachment();
     if (att?.id && this.roomState.race?.results) {
       delete this.roomState.race.results[att.id];
+    }
+    if (att?.id && this.roomState.dogfight?.scores) {
+      delete this.roomState.dogfight.scores[att.id];
     }
     try {
       ws.close(1011, 'Socket error');
