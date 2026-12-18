@@ -311,15 +311,30 @@ export class RemotePilotsManager {
       entry.crashed = (sampled.flags & 1) !== 0;
       entry.isFiring = (sampled.flags & 8) !== 0;
 
-      // Spin props proportionally to remote pilot throttle
+      // Spin rotors/props (tail rotor spins on X; main rotors/quad props spin on Y)
       const spinSpeed = 16 + sampled.throttle * 105;
       const props = v.meshObj.props;
       const isCoax = props.length === 8;
       for (let i = 0; i < props.length; i += 1) {
-        const idx = isCoax ? i >> 1 : i;
-        const baseDir = idx === 0 || idx === 3 ? 1 : -1;
-        const dir = isCoax && i % 2 === 1 ? -baseDir : baseDir;
-        props[i].rotation.y += dir * spinSpeed * dt;
+        const prop = props[i];
+        if (prop.userData?.spinAxis === 'x') {
+          prop.rotation.x += spinSpeed * 1.4 * dt;
+        } else {
+          const idx = isCoax ? i >> 1 : i;
+          const baseDir = idx === 0 || idx === 3 ? 1 : -1;
+          const dir = isCoax && i % 2 === 1 ? -baseDir : baseDir;
+          prop.rotation.y += dir * spinSpeed * dt;
+        }
+      }
+
+      if (v.meshObj.afterburner) {
+        const abScale = 0.45 + sampled.throttle * 1.45;
+        v.meshObj.afterburner.scale.set(
+          0.7 + sampled.throttle * 0.4,
+          abScale,
+          0.7 + sampled.throttle * 0.4
+        );
+        v.meshObj.afterburner.material.opacity = 0.35 + sampled.throttle * 0.6;
       }
 
       const dist = localPos ? this._tmpPos.distanceTo(localPos) : 10;
@@ -333,7 +348,7 @@ export class RemotePilotsManager {
         v.labelSprite.visible = false;
       } else {
         v.labelSprite.visible = true;
-        const scale = Math.max(0.65, Math.min(2.2, 0.55 + dist * 0.045));
+        const scale = Math.max(0.7, Math.min(5.2, 0.6 + dist * 0.032));
         v.labelSprite.scale.set(scale, scale * 0.25, 1);
         const roundedDist = Math.round(dist);
         if (

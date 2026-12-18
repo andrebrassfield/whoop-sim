@@ -485,8 +485,16 @@ export class MultiplayerClient {
     return this._sendJson({ type: 'event', ...eventData });
   }
 
-  sendDogfightStart(killLimit = 10) {
-    return this._sendJson({ type: 'dogfight_start', killLimit });
+  sendDogfightStart(opts = 10) {
+    if (typeof opts === 'number') {
+      return this._sendJson({ type: 'dogfight_start', killLimit: opts, loadout: 'open' });
+    }
+    return this._sendJson({
+      type: 'dogfight_start',
+      killLimit: opts?.killLimit || 10,
+      loadout: opts?.loadout || 'open',
+      mapId: opts?.mapId || '',
+    });
   }
 
   sendDogfightHit({ targetId, dmg = 20, x = 0, y = 0, z = 0 }) {

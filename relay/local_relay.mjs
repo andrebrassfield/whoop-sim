@@ -19,8 +19,18 @@ const VALID_MAPS = new Set([
   'neon-downtown',
   'red-rock-canyon',
   'metro-subway',
+  'iron-mesa',
 ]);
-const VALID_DRONES = new Set(['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter', 'gunship']);
+const VALID_DRONES = new Set([
+  'whoop',
+  'toothpick',
+  'fiveinch',
+  'seveninch',
+  'cinelifter',
+  'gunship',
+  'blackhawk',
+  'fighterjet',
+]);
 
 function defaultRoomState() {
   return {
@@ -362,10 +372,23 @@ function handleMessage(room, peer, opcode, payload) {
     const killLimit = Number.isFinite(msg.killLimit)
       ? Math.max(1, Math.min(25, Math.round(msg.killLimit)))
       : 10;
+    const loadout =
+      msg.loadout === 'gunship' || msg.loadout === 'blackhawk' || msg.loadout === 'fighterjet'
+        ? msg.loadout
+        : 'open';
+    if (VALID_MAPS.has(msg.mapId)) {
+      room.state.settings.mapId = msg.mapId;
+      room.state.settings.courseCode = '';
+      room.state.settings.courseName = 'Official Course';
+    }
     room.state.settings.mode = 'dogfight';
     room.state.settings.spawnMode = 'free';
-    room.state.settings.classRule = 'match';
-    room.state.settings.hostDroneId = 'gunship';
+    if (loadout === 'open') {
+      room.state.settings.classRule = 'open';
+    } else {
+      room.state.settings.classRule = 'match';
+      room.state.settings.hostDroneId = loadout;
+    }
     room.state.race = {
       phase: 'lobby',
       laps: room.state.settings.laps,

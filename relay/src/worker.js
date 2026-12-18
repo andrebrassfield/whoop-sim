@@ -12,8 +12,18 @@ const VALID_MAPS = new Set([
   'neon-downtown',
   'red-rock-canyon',
   'metro-subway',
+  'iron-mesa',
 ]);
-const VALID_DRONES = new Set(['whoop', 'toothpick', 'fiveinch', 'seveninch', 'cinelifter', 'gunship']);
+const VALID_DRONES = new Set([
+  'whoop',
+  'toothpick',
+  'fiveinch',
+  'seveninch',
+  'cinelifter',
+  'gunship',
+  'blackhawk',
+  'fighterjet',
+]);
 const MAX_PEERS = 8;
 
 const CORS_HEADERS = {
@@ -420,10 +430,23 @@ export class WhoopRoom extends DurableObject {
       const killLimit = Number.isFinite(msg.killLimit)
         ? Math.max(1, Math.min(25, Math.round(msg.killLimit)))
         : 10;
+      const loadout =
+        msg.loadout === 'gunship' || msg.loadout === 'blackhawk' || msg.loadout === 'fighterjet'
+          ? msg.loadout
+          : 'open';
+      if (VALID_MAPS.has(msg.mapId)) {
+        this.roomState.settings.mapId = msg.mapId;
+        this.roomState.settings.courseCode = '';
+        this.roomState.settings.courseName = 'Official Course';
+      }
       this.roomState.settings.mode = 'dogfight';
       this.roomState.settings.spawnMode = 'free';
-      this.roomState.settings.classRule = 'match';
-      this.roomState.settings.hostDroneId = 'gunship';
+      if (loadout === 'open') {
+        this.roomState.settings.classRule = 'open';
+      } else {
+        this.roomState.settings.classRule = 'match';
+        this.roomState.settings.hostDroneId = loadout;
+      }
       this.roomState.race = {
         phase: 'lobby',
         laps: this.roomState.settings.laps,

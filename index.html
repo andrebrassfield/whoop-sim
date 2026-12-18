@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Whoop Sim v7</title>
+  <title>Whoop Sim v8</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/styles.css">
   <script type="importmap">
@@ -301,13 +301,18 @@
   </div>
 
   <div id="combat-hud" class="combat-hud" hidden>
+    <div id="combat-jet-telemetry" class="combat-jet-telemetry" hidden>
+      <span id="combat-spd-val" class="combat-val">SPD 0m/s</span>
+      <span id="combat-alt-val" class="combat-val">ALT 0m</span>
+      <span id="combat-ab-badge" class="combat-ab-badge" hidden>AB</span>
+    </div>
     <div class="combat-stat">
       <span class="combat-label">HP</span>
       <div class="combat-bar-track"><div id="combat-hp-fill" class="combat-hp-fill"></div></div>
       <span id="combat-hp-val" class="combat-val">100</span>
     </div>
     <div class="combat-stat">
-      <span class="combat-label">MG HEAT</span>
+      <span id="combat-heat-label" class="combat-label">MG HEAT</span>
       <div class="combat-bar-track"><div id="combat-heat-fill" class="combat-heat-fill"></div></div>
       <span id="combat-heat-val" class="combat-val">0%</span>
     </div>
@@ -359,6 +364,14 @@
           <div class="lobby-row">
             <span class="lobby-label">LED / Canopy</span>
             <div id="lobby-color-row" class="lobby-color-row"></div>
+          </div>
+          <div class="lobby-row">
+            <span class="lobby-label">Combat Aircraft</span>
+            <div id="lobby-aircraft-row" class="lobby-aircraft-row">
+              <button type="button" class="chip chip-btn" data-aircraft="gunship">WW2 Gunship</button>
+              <button type="button" class="chip chip-btn" data-aircraft="blackhawk">Black Hawk</button>
+              <button type="button" class="chip chip-btn" data-aircraft="fighterjet">Fighter Jet</button>
+            </div>
           </div>
         </div>
 
@@ -418,7 +431,16 @@
                   <select id="lobby-mode-select" class="editor-select">
                     <option value="free">Free Fly</option>
                     <option value="race">Race</option>
-                    <option value="dogfight">Dogfight (WW2 MG)</option>
+                    <option value="dogfight">Dogfight PvP</option>
+                  </select>
+                </label>
+                <label class="lobby-field">
+                  <span>Combat Loadout</span>
+                  <select id="lobby-loadout-select" class="editor-select">
+                    <option value="open">Open: Jet / Heli / Gunship</option>
+                    <option value="gunship">All WW2 Gunships</option>
+                    <option value="blackhawk">All Black Hawks</option>
+                    <option value="fighterjet">All Fighter Jets</option>
                   </select>
                 </label>
                 <label class="lobby-field">
@@ -442,6 +464,7 @@
           </div>
 
           <div class="lobby-footer-actions">
+            <button id="btn-lobby-iron-mesa-df" class="setting-action-btn chip-accent" type="button">Iron Mesa Dogfight</button>
             <button id="btn-lobby-start-dogfight" class="setting-action-btn chip-accent" type="button">Start Dogfight</button>
             <button id="btn-lobby-start-race" class="setting-action-btn chip-accent" type="button">Start Race</button>
             <button id="btn-lobby-free-fly" class="setting-action-btn" type="button">Free Fly</button>

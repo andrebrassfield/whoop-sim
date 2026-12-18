@@ -29,7 +29,7 @@ export class CameraRig {
       this.fpvFov,
       window.innerWidth / window.innerHeight,
       0.03,
-      360
+      750
     );
 
     this.orbitControls = new OrbitControls(this.camera, domElement);

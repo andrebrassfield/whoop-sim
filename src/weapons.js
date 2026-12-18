@@ -1,21 +1,31 @@
-// WW2 machine gun tracer ballistics, barrel heat, muzzle flashes, and hit detection for Whoop Sim v7.
-// Uses one pre-allocated InstancedMesh (hidden when idle so solo non-gunship play adds 0 draw calls).
+// Multi-aircraft ballistics, barrel heat, muzzle flashes, and hit detection for Whoop Sim v8.
+// Supports WW2 Gunship MGs, Black Hawk twin miniguns, and Fighter Jet 20mm Vulcan cannon.
+// Uses one pre-allocated InstancedMesh (hidden when idle so solo non-combat play adds 0 draw calls).
 
 import * as THREE from 'three';
+import { COMBAT_DRONE_IDS, getDroneClass } from './config.js';
 
 const MAX_BULLETS = 96;
-const FIRE_INTERVAL_S = 0.1; // 600 RPM classic WW2 cadence
-const BULLET_SPEED = 84;
-const BULLET_GRAVITY = -4.2;
-const BULLET_LIFE_S = 1.5;
-const SPREAD_RAD = 0.011;
-const DAMAGE_PER_HIT = 20;
-const HIT_RADIUS = 1.15;
-const HEAT_PER_SHOT = 5.5;
+const BULLET_LIFE_S = 1.6;
 const COOL_RATE_PER_S = 28;
 const COOL_DELAY_S = 0.24;
 const OVERHEAT_RESET_HEAT = 35;
 const DEG2RAD = Math.PI / 180;
+
+const DEFAULT_WEAPON = {
+  style: 'ww2',
+  fireInterval: 0.1,
+  bulletSpeed: 84,
+  bulletGravity: -4.2,
+  spreadRad: 0.011,
+  dmg: 20,
+  heatPerShot: 5.5,
+  barrelX: 0.22,
+  barrelY: -0.09,
+  barrelZ: -0.46,
+  tracerLen: 1.35,
+  tracerColor: 0xffb84d,
+};
 
 function distSqPointToSegment(px, py, pz, ax, ay, az, bx, by, bz) {
   const abx = bx - ax;
@@ -74,12 +84,17 @@ export class WeaponSystem {
     this.muzzleFlashTimer = 0;
     this.remoteFireTimers = new Map();
 
-    // Single InstancedMesh for all WW2 amber tracer rounds (hidden when 0 active bullets)
-    const geo = new THREE.BoxGeometry(0.055, 0.055, 1.35);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffb84d });
+    // Single InstancedMesh for all tracer rounds (hidden when 0 active bullets)
+    const geo = new THREE.BoxGeometry(0.06, 0.06, 1.35);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.tracerMesh = new THREE.InstancedMesh(geo, mat, MAX_BULLETS);
     this.tracerMesh.frustumCulled = false;
     this.tracerMesh.visible = false;
+    this._tmpColor = new THREE.Color(0xffb84d);
+    for (let i = 0; i < MAX_BULLETS; i += 1) {
+      this.tracerMesh.setColorAt(i, this._tmpColor);
+    }
+    if (this.tracerMesh.instanceColor) this.tracerMesh.instanceColor.needsUpdate = true;
     this.scene.add(this.tracerMesh);
 
     // Pre-allocated 2 additive muzzle flash sprites
@@ -113,6 +128,10 @@ export class WeaponSystem {
       vx: 0,
       vy: 0,
       vz: 0,
+      gravity: -4.2,
+      dmg: 20,
+      tracerLen: 1.35,
+      colorHex: 0xffb84d,
       age: 0,
       maxAge: BULLET_LIFE_S,
     }));
@@ -138,11 +157,12 @@ export class WeaponSystem {
     return this.bullets[0];
   }
 
-  _spawnRound(basePos, baseQuat, tiltDeg, side, isLocal, spread = SPREAD_RAD) {
+  _spawnRound(basePos, baseQuat, tiltDeg, side, isLocal, wCfg, extraSpeed = 0) {
     this._tiltQuat.setFromAxisAngle(this._axisX, tiltDeg * DEG2RAD);
     this._aimQuat.copy(baseQuat).multiply(this._tiltQuat);
 
     this._dir.copy(this._baseFwd).applyQuaternion(this._aimQuat).normalize();
+    const spread = wCfg.spreadRad ?? 0.011;
     if (spread > 0) {
       this._dir.x += (Math.random() - 0.5) * 2 * spread;
       this._dir.y += (Math.random() - 0.5) * 2 * spread;
@@ -150,8 +170,12 @@ export class WeaponSystem {
       this._dir.normalize();
     }
 
-    this._muzzlePos.set(side * 0.22, -0.09, -0.46).applyQuaternion(this._aimQuat).add(basePos);
+    this._muzzlePos
+      .set(side * (wCfg.barrelX || 0.22), wCfg.barrelY ?? -0.09, wCfg.barrelZ ?? -0.46)
+      .applyQuaternion(this._aimQuat)
+      .add(basePos);
 
+    const speed = (wCfg.bulletSpeed || 84) + Math.max(0, extraSpeed);
     const b = this._allocBullet();
     b.active = true;
     b.isLocal = isLocal;
@@ -161,9 +185,13 @@ export class WeaponSystem {
     b.prevX = b.px;
     b.prevY = b.py;
     b.prevZ = b.pz;
-    b.vx = this._dir.x * BULLET_SPEED;
-    b.vy = this._dir.y * BULLET_SPEED;
-    b.vz = this._dir.z * BULLET_SPEED;
+    b.vx = this._dir.x * speed;
+    b.vy = this._dir.y * speed;
+    b.vz = this._dir.z * speed;
+    b.gravity = wCfg.bulletGravity ?? -4.2;
+    b.dmg = wCfg.dmg || 20;
+    b.tracerLen = wCfg.tracerLen || 1.35;
+    b.colorHex = wCfg.tracerColor || 0xffb84d;
     b.age = 0;
     b.maxAge = BULLET_LIFE_S;
   }
@@ -173,6 +201,7 @@ export class WeaponSystem {
     {
       enabled = false,
       firing = false,
+      droneId = 'gunship',
       physics,
       cameraTiltDeg = 22,
       remoteTargets = [],
@@ -182,6 +211,8 @@ export class WeaponSystem {
   ) {
     let firedNow = false;
     let activeMuzzleSide = 0;
+    const localCls = getDroneClass(droneId);
+    const wCfg = localCls.weapon || DEFAULT_WEAPON;
 
     if (this.fireCooldown > 0) {
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
@@ -199,21 +230,22 @@ export class WeaponSystem {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
     }
 
-    // Local gunship firing
+    // Local aircraft firing
     if (enabled && firing && !this.overheated && this.fireCooldown <= 0 && physics) {
-      this.fireCooldown = FIRE_INTERVAL_S;
+      this.fireCooldown = wCfg.fireInterval || 0.1;
       this.coolDelayTimer = COOL_DELAY_S;
       const side = this.barrelIndex % 2 === 0 ? -1 : 1;
       activeMuzzleSide = side;
       this.barrelIndex += 1;
       this.shotsFired += 1;
 
-      this._spawnRound(physics.position, physics.quaternion, cameraTiltDeg, side, true);
+      const forwardBoost = localCls.flightModel === 'jet' ? physics.velocity.length() * 0.5 : 0;
+      this._spawnRound(physics.position, physics.quaternion, cameraTiltDeg, side, true, wCfg, forwardBoost);
       this.muzzleFlashTimer = 0.045;
-      this.audio?.playWw2Gunshot(false, 0);
+      this.audio?.playWw2Gunshot(false, 0, wCfg.style || 'ww2');
       firedNow = true;
 
-      this.heat = Math.min(100, this.heat + HEAT_PER_SHOT);
+      this.heat = Math.min(100, this.heat + (wCfg.heatPerShot || 5.5));
       if (this.heat >= 100) {
         this.overheated = true;
         this.audio?.playOverheatHiss();
@@ -227,8 +259,13 @@ export class WeaponSystem {
       if (this.muzzleFlashTimer > 0 && enabled && physics && (activeMuzzleSide === side || activeMuzzleSide === 0)) {
         this._tiltQuat.setFromAxisAngle(this._axisX, cameraTiltDeg * DEG2RAD);
         this._aimQuat.copy(physics.quaternion).multiply(this._tiltQuat);
-        sp.position.set(side * 0.22, -0.09, -0.46).applyQuaternion(this._aimQuat).add(physics.position);
-        sp.visible = activeMuzzleSide === side || (this.muzzleFlashTimer > 0.025 && i === (this.barrelIndex + 1) % 2);
+        sp.position
+          .set(side * (wCfg.barrelX || 0.22), wCfg.barrelY ?? -0.09, wCfg.barrelZ ?? -0.46)
+          .applyQuaternion(this._aimQuat)
+          .add(physics.position);
+        sp.visible =
+          activeMuzzleSide === side ||
+          (this.muzzleFlashTimer > 0.025 && i === (this.barrelIndex + 1) % 2);
       } else {
         sp.visible = false;
       }
@@ -239,14 +276,24 @@ export class WeaponSystem {
     for (let i = 0; i < remoteTargets.length; i += 1) {
       const t = remoteTargets[i];
       seenSlots.add(t.slot);
+      const rCls = getDroneClass(t.droneId || 'gunship');
+      const rCfg = rCls.weapon || DEFAULT_WEAPON;
       let cd = this.remoteFireTimers.get(t.slot) || 0;
       if (cd > 0) cd = Math.max(0, cd - dt);
       if (t.isFiring && cd <= 0) {
-        cd = FIRE_INTERVAL_S;
+        cd = rCfg.fireInterval || 0.1;
         const side = Math.random() < 0.5 ? -1 : 1;
-        this._spawnRound(t.position, t.quaternion, 22, side, false, SPREAD_RAD);
+        this._spawnRound(
+          t.position,
+          t.quaternion,
+          rCls.camera?.fpvUptiltDeg ?? 20,
+          side,
+          false,
+          rCfg,
+          0
+        );
         const dist = physics ? t.position.distanceTo(physics.position) : 30;
-        this.audio?.playWw2Gunshot(true, dist);
+        this.audio?.playWw2Gunshot(true, dist, rCfg.style || 'ww2');
       }
       this.remoteFireTimers.set(t.slot, cd);
     }
@@ -256,7 +303,6 @@ export class WeaponSystem {
 
     // Step active bullets & check collisions / target hits
     let count = 0;
-    const hitRadSq = HIT_RADIUS * HIT_RADIUS;
     for (let i = 0; i < MAX_BULLETS; i += 1) {
       const b = this.bullets[i];
       if (!b.active) continue;
@@ -270,7 +316,7 @@ export class WeaponSystem {
       b.prevX = b.px;
       b.prevY = b.py;
       b.prevZ = b.pz;
-      b.vy += BULLET_GRAVITY * dt;
+      b.vy += b.gravity * dt;
       b.px += b.vx * dt;
       b.py += b.vy * dt;
       b.pz += b.vz * dt;
@@ -279,6 +325,7 @@ export class WeaponSystem {
       if (b.isLocal && remoteTargets.length > 0) {
         for (let r = 0; r < remoteTargets.length; r += 1) {
           const t = remoteTargets[r];
+          const hitRad = COMBAT_DRONE_IDS.includes(t.droneId) ? 1.65 : 1.15;
           const d2 = distSqPointToSegment(
             t.position.x,
             t.position.y,
@@ -290,7 +337,7 @@ export class WeaponSystem {
             b.py,
             b.pz
           );
-          if (d2 <= hitRadSq) {
+          if (d2 <= hitRad * hitRad) {
             hitTarget = t;
             break;
           }
@@ -304,7 +351,7 @@ export class WeaponSystem {
         onHitRemote?.({
           targetId: hitTarget.id,
           targetSlot: hitTarget.slot,
-          dmg: DAMAGE_PER_HIT,
+          dmg: b.dmg,
           x: b.px,
           y: b.py,
           z: b.pz,
@@ -314,7 +361,12 @@ export class WeaponSystem {
 
       if (
         pointInsideCollider(b.px, b.py, b.pz, colliders) ||
-        pointInsideCollider((b.prevX + b.px) * 0.5, (b.prevY + b.py) * 0.5, (b.prevZ + b.pz) * 0.5, colliders)
+        pointInsideCollider(
+          (b.prevX + b.px) * 0.5,
+          (b.prevY + b.py) * 0.5,
+          (b.prevZ + b.pz) * 0.5,
+          colliders
+        )
       ) {
         b.active = false;
         this._hitPos.set(b.px, Math.max(0.06, b.py), b.pz);
@@ -322,12 +374,13 @@ export class WeaponSystem {
         continue;
       }
 
-      // Render aligned tracer segment
       this._bPos.set(b.px, b.py, b.pz);
       this._dir.set(b.vx, b.vy, b.vz).normalize();
       this._bQuat.setFromUnitVectors(this._baseFwd, this._dir);
+      this._bScale.set(1, 1, b.tracerLen / 1.35);
       this._mat4.compose(this._bPos, this._bQuat, this._bScale);
       this.tracerMesh.setMatrixAt(count, this._mat4);
+      this.tracerMesh.setColorAt(count, this._tmpColor.setHex(b.colorHex));
       count += 1;
     }
 
@@ -336,6 +389,7 @@ export class WeaponSystem {
     this.tracerMesh.visible = count > 0;
     if (count > 0) {
       this.tracerMesh.instanceMatrix.needsUpdate = true;
+      if (this.tracerMesh.instanceColor) this.tracerMesh.instanceColor.needsUpdate = true;
     }
 
     return { firedNow };

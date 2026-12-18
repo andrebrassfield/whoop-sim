@@ -106,6 +106,7 @@ export class DronePhysics {
     // Scratch vectors & quaternions
     this._up = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
+    this._right = new THREE.Vector3();
     this._force = new THREE.Vector3();
     this._airVel = new THREE.Vector3();
     this._windVec = new THREE.Vector3();
@@ -181,11 +182,20 @@ export class DronePhysics {
   respawnAtPose(pose, refreshBattery = false) {
     const p = pose || this.spawn;
     const r = this.droneClass.radius;
+    const isJet = this.droneClass.flightModel === 'jet' && this.droneClass.jet;
     const baseY = Number.isFinite(p.y) ? p.y : 0;
-    this.position.set(p.x, baseY + (p.isGateRespawn ? 0 : r), p.z);
+    const spawnY = isJet
+      ? Math.min(this.bounds.maxY - 3.5, Math.max(baseY + 6, this.droneClass.jet.spawnAltitude))
+      : baseY + (p.isGateRespawn ? 0 : r);
+    this.position.set(p.x, spawnY, p.z);
     this.prevPosition.copy(this.position);
-    this.velocity.set(0, 0, 0);
     this.quaternion.setFromAxisAngle(this._axisY, p.yaw || 0);
+    if (isJet) {
+      this._fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
+      this.velocity.copy(this._fwd).multiplyScalar(this.droneClass.jet.spawnSpeed);
+    } else {
+      this.velocity.set(0, 0, 0);
+    }
     this.angularVelocity.set(0, 0, 0);
     this.throttle = 0;
     this.prevRawThrottle = 0;
@@ -215,7 +225,7 @@ export class DronePhysics {
     this._prevGyroRollDeg = 0;
     this._prevGyroPitchDeg = 0;
     this._prevGyroYawDeg = 0;
-    this.grounded = !p.isGateRespawn;
+    this.grounded = !p.isGateRespawn && !isJet;
     this.tumbleTimer = 0;
     this.crashed = false;
     this.autoResetTimer = 0;
@@ -569,18 +579,48 @@ export class DronePhysics {
     this._airVel.subVectors(this.velocity, this._windVec);
     const airSpeed = this._airVel.length();
 
-    this._force.set(0, -PHYSICS.gravity, 0);
-    this._force.addScaledVector(this._up, thrustAccel);
+    if (cls.flightModel === 'jet' && cls.jet) {
+      const jet = cls.jet;
+      this._fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
+      this._right.set(1, 0, 0).applyQuaternion(this.quaternion);
 
-    // Subtle lateral buffeting near structures at high speed
-    if (nearStruct > 0.12 && speedMag > 3.0) {
-      const buff = nearStruct * Math.min(1.2, speedMag * 0.08) * cls.propwashStrength;
-      this._force.x += Math.sin(this.simTime * 19.3 + this.position.y * 2.1) * buff;
-      this._force.z += Math.cos(this.simTime * 21.7 + this.position.x * 2.1) * buff;
+      const vFwd = this._airVel.dot(this._fwd);
+      const vRight = this._airVel.dot(this._right);
+      const vUp = this._airVel.dot(this._up);
+
+      this._force.set(0, -PHYSICS.gravity, 0);
+      if (!this.crashed) {
+        const thrustAccelJet =
+          jet.thrustMinAccel + this.throttle * (jet.thrustMaxAccel - jet.thrustMinAccel);
+        this._force.addScaledVector(this._fwd, thrustAccelJet);
+
+        if (vFwd < jet.minSpeed) {
+          this._force.addScaledVector(this._fwd, (jet.minSpeed - vFwd) * 2.2);
+        }
+
+        // Aerodynamic wing lift + lateral/vertical keel stabilization
+        const liftAccel = Math.min(PHYSICS.gravity * 1.15, Math.max(0, vFwd) * jet.liftPerSpeed);
+        this._force.addScaledVector(this._up, liftAccel);
+        this._force.addScaledVector(this._right, -vRight * jet.lateralDamp);
+        this._force.addScaledVector(this._up, -vUp * jet.verticalDamp);
+      }
+
+      const fwdDrag = (cls.linearDrag + cls.quadraticDrag * Math.abs(vFwd)) * vFwd;
+      this._force.addScaledVector(this._fwd, -fwdDrag);
+    } else {
+      this._force.set(0, -PHYSICS.gravity, 0);
+      this._force.addScaledVector(this._up, thrustAccel);
+
+      // Subtle lateral buffeting near structures at high speed
+      if (nearStruct > 0.12 && speedMag > 3.0) {
+        const buff = nearStruct * Math.min(1.2, speedMag * 0.08) * cls.propwashStrength;
+        this._force.x += Math.sin(this.simTime * 19.3 + this.position.y * 2.1) * buff;
+        this._force.z += Math.cos(this.simTime * 21.7 + this.position.x * 2.1) * buff;
+      }
+
+      const dragFactor = cls.linearDrag + cls.quadraticDrag * airSpeed;
+      this._force.addScaledVector(this._airVel, -dragFactor);
     }
-
-    const dragFactor = cls.linearDrag + cls.quadraticDrag * airSpeed;
-    this._force.addScaledVector(this._airVel, -dragFactor);
 
     this.velocity.addScaledVector(this._force, dt);
     this.position.addScaledVector(this.velocity, dt);
@@ -620,7 +660,7 @@ export class DronePhysics {
     this.autoResetTimer = PHYSICS.collision.autoResetDelay;
   }
 
-  _applyBounce(normal, isFloor) {
+  _applyBounce(normal, isFloor, isOuterBound = false) {
     const vn = this.velocity.dot(normal);
     if (vn >= 0) return;
 
@@ -638,6 +678,10 @@ export class DronePhysics {
       const strength = Math.min(1, impactSpeed / 4.8);
       this.lastImpactStrength = Math.max(this.lastImpactStrength, strength);
       this._stepImpact = Math.max(this._stepImpact, strength);
+    }
+
+    if (isOuterBound && cls.flightModel === 'jet') {
+      return;
     }
 
     if (impactSpeed > cls.tumbleSpeedThreshold) {
@@ -667,7 +711,7 @@ export class DronePhysics {
       this.position.y = b.minY + r;
       this.grounded = true;
       this._normal.set(0, 1, 0);
-      this._applyBounce(this._normal, true);
+      this._applyBounce(this._normal, true, false);
       if (this.velocity.y < 0.05 && this.throttle < settleThr) {
         this.velocity.x *= 0.86;
         this.velocity.z *= 0.86;
@@ -677,27 +721,27 @@ export class DronePhysics {
     if (this.position.y > b.maxY - r) {
       this.position.y = b.maxY - r;
       this._normal.set(0, -1, 0);
-      this._applyBounce(this._normal, false);
+      this._applyBounce(this._normal, false, true);
     }
 
     if (this.position.x < b.minX + r) {
       this.position.x = b.minX + r;
       this._normal.set(1, 0, 0);
-      this._applyBounce(this._normal, false);
+      this._applyBounce(this._normal, false, true);
     } else if (this.position.x > b.maxX - r) {
       this.position.x = b.maxX - r;
       this._normal.set(-1, 0, 0);
-      this._applyBounce(this._normal, false);
+      this._applyBounce(this._normal, false, true);
     }
 
     if (this.position.z < b.minZ + r) {
       this.position.z = b.minZ + r;
       this._normal.set(0, 0, 1);
-      this._applyBounce(this._normal, false);
+      this._applyBounce(this._normal, false, true);
     } else if (this.position.z > b.maxZ - r) {
       this.position.z = b.maxZ - r;
       this._normal.set(0, 0, -1);
-      this._applyBounce(this._normal, false);
+      this._applyBounce(this._normal, false, true);
     }
   }
 

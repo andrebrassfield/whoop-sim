@@ -1,15 +1,14 @@
-// Main entry point for Whoop Sim v7:
+// Main entry point for Whoop Sim v8:
 // Wires Three.js WebGLRenderer (AgX tone mapping, Fast/Full graphics tiers),
-// 8 dynamic maps with alternate outdoor snow/storm weather, in-game Track Editor
-// with custom courses & WS4C1 share codes, 5 drone classes, 120 Hz physics,
-// unified freestyle trick engine & combo scoring, toggleable flight HUD (I),
-// Betaflight-style Blackbox telemetry OSD (K) synced to 60s Replay, Bind Sticks +
-// WebHID, Top-5 leaderboards, medals + Career Progression, dual ghosts,
-// 8-milestone Flight School, Photo Mode, crash debris/FX, procedural audio,
-// and drop-in multiplayer lobby + head-to-head racing (U).
+// 9 dynamic maps including the Iron Mesa Valley PvP desert/mountain arena,
+// in-game Track Editor with custom courses & WS4C1 share codes,
+// 7 aircraft classes (35mm-5in FPV quads, WW2 Gunship, UH-60 Black Hawk,
+// F-22 Raptor FPV Jet with forward aerodynamic flight), 120 Hz physics,
+// freestyle trick engine & combo scoring, HUD/Blackbox OSD, Replay, Photo Mode,
+// procedural audio, and drop-in multiplayer racing + mixed-aircraft Dogfight (U).
 
 import * as THREE from 'three';
-import { DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
+import { COMBAT_DRONE_IDS, DRONE_CLASS_ORDER, PHYSICS, getDroneClass } from './config.js';
 import { decodeCourseShareCode, encodeCourseShareCode, estimateCourseBaseMedals } from './course_codec.js';
 import { MAP_ORDER, getMapDef } from './maps.js';
 import { SettingsManager } from './settings.js';
@@ -158,8 +157,13 @@ const elFpvReticle = document.getElementById('fpv-reticle');
 const elWw2Reticle = document.getElementById('ww2-reticle');
 const elWw2Hitmarker = document.getElementById('ww2-hitmarker');
 const elCombatHud = document.getElementById('combat-hud');
+const elCombatJetTelemetry = document.getElementById('combat-jet-telemetry');
+const elCombatSpdVal = document.getElementById('combat-spd-val');
+const elCombatAltVal = document.getElementById('combat-alt-val');
+const elCombatAbBadge = document.getElementById('combat-ab-badge');
 const elCombatHpFill = document.getElementById('combat-hp-fill');
 const elCombatHpVal = document.getElementById('combat-hp-val');
+const elCombatHeatLabel = document.getElementById('combat-heat-label');
 const elCombatHeatFill = document.getElementById('combat-heat-fill');
 const elCombatHeatVal = document.getElementById('combat-heat-val');
 const elDamageFlash = document.getElementById('mp-damage-flash');
@@ -223,6 +227,14 @@ function getMultiplayerSpawn(baseSpawn, mapDef) {
   const x = Math.max(b.minX + 0.6, Math.min(b.maxX - 0.6, baseSpawn.x + rx * offset));
   const z = Math.max(b.minZ + 0.6, Math.min(b.maxZ - 0.6, baseSpawn.z + rz * offset));
   return { ...baseSpawn, x, z };
+}
+
+function getDogfightSpawn(mapDef, courseObj = activeCourse) {
+  if (Array.isArray(mapDef?.pvpSpawns) && mapDef.pvpSpawns.length > 0) {
+    const slot = net?.connected ? net.localSlot || 0 : 0;
+    return mapDef.pvpSpawns[slot % mapDef.pvpSpawns.length];
+  }
+  return getActiveSpawn(mapDef, courseObj);
 }
 
 function getEffectiveWind(mapDef, weatherMode) {
@@ -395,7 +407,11 @@ function applyDroneImmediate(droneId) {
   });
   world.setDroneClass(vals.droneId);
   exitSpecialModes();
-  physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+  physics.setSpawn(
+    mpDogfight.active
+      ? getDogfightSpawn(activeMap, activeCourse)
+      : getActiveSpawn(activeMap, activeCourse)
+  );
   if (net?.connected) {
     net.sendProfile({
       callsign: vals.pilotCallsign,
@@ -653,6 +669,9 @@ function resetMultiplayerDogfightState() {
 }
 
 function syncCombatHud() {
+  const droneId = settings.get('droneId');
+  const isCombatAircraft = COMBAT_DRONE_IDS.includes(droneId);
+  const isJet = droneId === 'fighterjet';
   const showCombat =
     !paused &&
     !settingsUI?.open &&
@@ -660,10 +679,13 @@ function syncCombatHud() {
     !photoMode &&
     !editor?.active &&
     !replay.active &&
-    (settings.get('droneId') === 'gunship' || mpDogfight.active);
+    (isCombatAircraft || mpDogfight.active);
 
   const showReticle = showCombat && cameraRig.mode === 'fpv' && mpDogfight.alive;
-  if (elWw2Reticle) elWw2Reticle.hidden = !showReticle;
+  if (elWw2Reticle) {
+    elWw2Reticle.hidden = !showReticle;
+    elWw2Reticle.classList.toggle('jet-hud', isJet);
+  }
   if (elFpvReticle) elFpvReticle.hidden = showReticle;
   if (elWw2Hitmarker) elWw2Hitmarker.hidden = !(showReticle && mpDogfight.hitMarkerTimer > 0);
   if (elDamageFlash) elDamageFlash.hidden = !(mpDogfight.damageFlashTimer > 0);
@@ -680,6 +702,18 @@ function syncCombatHud() {
   if (elCombatHud) {
     elCombatHud.hidden = !showCombat;
     if (showCombat) {
+      if (elCombatJetTelemetry) elCombatJetTelemetry.hidden = !isJet;
+      if (isJet) {
+        const spd = Math.round(physics.velocity.length());
+        const alt = Math.max(0, Math.round(physics.position.y));
+        if (elCombatSpdVal) elCombatSpdVal.textContent = `SPD ${spd}m/s`;
+        if (elCombatAltVal) elCombatAltVal.textContent = `ALT ${alt}m`;
+        if (elCombatAbBadge) elCombatAbBadge.hidden = physics.throttle < 0.72;
+      }
+      if (elCombatHeatLabel) {
+        elCombatHeatLabel.textContent =
+          droneId === 'blackhawk' ? 'MINIGUN' : droneId === 'fighterjet' ? 'VULCAN' : 'MG HEAT';
+      }
       const hp = Math.max(0, Math.min(100, Math.round(mpDogfight.hp)));
       if (elCombatHpFill) {
         elCombatHpFill.style.width = `${hp}%`;
@@ -896,8 +930,11 @@ function applyRemoteRoomState(msg) {
       input.setMenuActive(false);
       input.setThrottleLocked(false);
       lobbyUI.podiumDismissed = false;
+      if (rs.classRule !== 'match' && !COMBAT_DRONE_IDS.includes(settings.get('droneId'))) {
+        applyDroneImmediate('gunship');
+      }
       const activeMap = getMapDef(settings.get('mapId'));
-      physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+      physics.setSpawn(getDogfightSpawn(activeMap, activeCourse));
       race.notifyBanner('DOGFIGHT LIVE! FIRE: SPACE / CLICK / R2', 2.4);
     } else if (!mpDogfight.active && wasActive && !mpDogfight.winnerId) {
       resetMultiplayerDogfightState();
@@ -1100,10 +1137,16 @@ lobbyUI = new LobbyUI({
       net.sendRaceStart(laps);
     }
   },
-  onStartDogfight: (killLimit = 10) => {
+  onStartDogfight: ({ killLimit = 10, loadout = 'open', mapId = '' } = {}) => {
     if (net.connected && net.isHost) {
-      net.sendDogfightStart(killLimit);
+      if (mapId) {
+        courseStore.setActiveCourseId(mapId, 'official');
+      }
+      net.sendDogfightStart({ killLimit, loadout, mapId });
     }
+  },
+  onSelectAircraft: (droneId) => {
+    applyDroneImmediate(droneId);
   },
   onFreeFly: () => {
     if (net.connected && net.isHost) {
@@ -1279,10 +1322,23 @@ function syncDroneVisuals(dt, poseSource) {
     const spinSpeed = 16 + (poseSource.throttle || 0) * 105;
     const isCoax = world.drone.props.length === 8;
     for (let i = 0; i < world.drone.props.length; i += 1) {
+      const prop = world.drone.props[i];
+      if (prop.userData?.spinAxis === 'x') {
+        prop.rotation.x += spinSpeed * 1.35 * dt;
+        continue;
+      }
       const idx = isCoax ? i >> 1 : i;
       const baseDir = idx === 0 || idx === 3 ? 1 : -1;
       const dir = isCoax && i % 2 === 1 ? -baseDir : baseDir;
-      world.drone.props[i].rotation.y += dir * spinSpeed * dt;
+      prop.rotation.y += dir * spinSpeed * dt;
+    }
+    if (world.drone.afterburner) {
+      const thr = Math.max(0, Math.min(1, poseSource.throttle || 0));
+      world.drone.afterburner.visible = thr > 0.08;
+      world.drone.afterburner.scale.set(0.8 + thr * 0.45, 0.45 + thr * 1.45, 0.8 + thr * 0.45);
+      if (world.drone.afterburner.material) {
+        world.drone.afterburner.material.opacity = 0.35 + thr * 0.6;
+      }
     }
   }
 
@@ -1461,13 +1517,15 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v7',
+  version: 'v8',
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
   worldMapId: world.currentMapDef?.id || null,
   droneId: settings.get('droneId'),
   worldDroneId: world.currentDroneId || null,
+  flightModel: physics.droneClass?.flightModel || 'quad',
+  speedMs: Math.round(physics.velocity.length() * 10) / 10,
   weatherMode: settings.get('weatherMode'),
   worldWeatherMode: world.currentWeatherMode || 'standard',
   graphicsTier: settings.get('graphicsTier'),
@@ -1893,13 +1951,14 @@ function animate(now) {
         mpDogfight.hp = 100;
         input.setThrottleLocked(false);
         const activeMap = getMapDef(settings.get('mapId'));
-        physics.setSpawn(getActiveSpawn(activeMap, activeCourse));
+        physics.setSpawn(getDogfightSpawn(activeMap, activeCourse));
         net.sendDogfightRespawn();
       }
     }
 
+    const activeDroneId = settings.get('droneId');
     const weaponEnabled =
-      (settings.get('droneId') === 'gunship' || mpDogfight.active) &&
+      (COMBAT_DRONE_IDS.includes(activeDroneId) || mpDogfight.active) &&
       mpDogfight.alive &&
       mpRace.phase !== 'countdown';
     const localFiringNow = Boolean(weaponEnabled && control.fire && !weapons.overheated);
@@ -1921,7 +1980,7 @@ function animate(now) {
           sendLocalRaceProgress(false, 0, 0);
         }
       }
-      net.sendPose(frameDt, physics, settings.get('droneId'), mpRace.phase === 'racing', localFiringNow);
+      net.sendPose(frameDt, physics, activeDroneId, mpRace.phase === 'racing', localFiringNow);
       const prox = remotePilots.update(frameDt, physics.position);
       audio.updateRemoteProximity(prox.nearestDist, prox.nearestThrottle, prox.visibleCount > 0);
       lobbyUI.updateLive(frameDt, mpRace, race.gates.length, mpDogfight);
@@ -1932,6 +1991,7 @@ function animate(now) {
     const wRes = weapons.update(frameDt, {
       enabled: weaponEnabled,
       firing: control.fire,
+      droneId: activeDroneId,
       physics,
       cameraTiltDeg: settings.get('cameraTilt'),
       remoteTargets: net.connected ? remotePilots.getCombatTargets() : [],

@@ -941,3 +941,101 @@ export function createStarfield(radius = 165, count = 520, mapTex = null) {
   });
   return new THREE.Points(geo, mat);
 }
+
+export function createDesertAirfieldTexture() {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Sun-baked Southwest desert sand & ochre ground
+  ctx.fillStyle = '#9a6845';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 8842;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 4800; i += 1) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 2 + rand() * 8;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(218, 168, 118, 0.14)' : 'rgba(64, 34, 18, 0.15)';
+    ctx.fillRect(x, y, w, 2 + rand() * 4);
+  }
+
+  // Dry desert washes & subtle dirt scrub patches
+  for (let i = 0; i < 42; i += 1) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(122, 86, 52, 0.28)' : 'rgba(176, 128, 86, 0.2)';
+    ctx.beginPath();
+    ctx.ellipse(
+      rand() * size,
+      rand() * size,
+      14 + rand() * 42,
+      8 + rand() * 26,
+      rand() * Math.PI,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // Central airbase tarmac apron & dark asphalt runway (east-west along X)
+  const rwY = size * 0.455;
+  const rwH = size * 0.09;
+  const rwX = size * 0.22;
+  const rwW = size * 0.56;
+
+  // Gravel shoulder
+  ctx.fillStyle = '#6f5846';
+  ctx.fillRect(rwX - 18, rwY - 16, rwW + 36, rwH + 32);
+
+  // North & South hangar aprons
+  ctx.fillStyle = '#333840';
+  ctx.fillRect(size * 0.34, size * 0.31, size * 0.14, size * 0.15);
+  ctx.fillRect(size * 0.52, size * 0.54, size * 0.14, size * 0.15);
+
+  // Main asphalt runway
+  ctx.fillStyle = '#252930';
+  ctx.fillRect(rwX, rwY, rwW, rwH);
+
+  // Runway edge lines
+  ctx.fillStyle = 'rgba(235, 240, 248, 0.72)';
+  ctx.fillRect(rwX + 8, rwY + 4, rwW - 16, 3);
+  ctx.fillRect(rwX + 8, rwY + rwH - 7, rwW - 16, 3);
+
+  // White dashed runway centerline
+  for (let x = rwX + 42; x < rwX + rwW - 42; x += 34) {
+    ctx.fillRect(x, size * 0.5 - 2, 18, 4);
+  }
+
+  // Threshold piano-key bars at both ends
+  for (let i = 0; i < 5; i += 1) {
+    const barY = rwY + 12 + i * 14;
+    ctx.fillRect(rwX + 14, barY, 22, 6);
+    ctx.fillRect(rwX + rwW - 36, barY, 22, 6);
+  }
+
+  // Painted yellow Helipad circles ("H") on aprons
+  const drawHelipad = (hx, hy) => {
+    ctx.strokeStyle = '#f5b842';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#f5b842';
+    ctx.fillRect(hx - 9, hy - 11, 4, 22);
+    ctx.fillRect(hx + 5, hy - 11, 4, 22);
+    ctx.fillRect(hx - 9, hy - 2, 18, 4);
+  };
+  drawHelipad(size * 0.45, size * 0.37);
+  drawHelipad(size * 0.55, size * 0.63);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

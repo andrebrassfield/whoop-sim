@@ -12,6 +12,7 @@ import {
   createCityWindowTexture,
   createConcreteTexture,
   createCorrugatedTexture,
+  createDesertAirfieldTexture,
   createDustField,
   createGateAtlasTexture,
   createGodRayTexture,
@@ -116,6 +117,159 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     transparent: isGhost,
     opacity: isGhost ? 0.75 : 1.0,
   });
+
+  if (droneId === 'blackhawk') {
+    // Tactical stealth Black Hawk helicopter with ESSS weapon wings + spinning main & tail rotors
+    const bodyMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.48, metalness: 0.42 });
+    const glassMat = isGhost
+      ? canopyMat
+      : new THREE.MeshStandardMaterial({ color: 0x0b1520, roughness: 0.14, metalness: 0.85 });
+    const gunMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.38, metalness: 0.68 });
+    const rotorMat = new THREE.MeshStandardMaterial({
+      color: isGhost ? gBase : 0x151920,
+      roughness: 0.45,
+      metalness: 0.35,
+      transparent: isGhost,
+      opacity: isGhost ? 0.55 : 1.0,
+    });
+
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.042, 0.125), bodyMat);
+    cabin.position.set(0, 0.016, -0.008);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.032, 0.054), bodyMat);
+    nose.position.set(0, 0.009, -0.088);
+    nose.rotation.x = 0.22;
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.024, 0.036), glassMat);
+    windshield.position.set(0, 0.024, -0.072);
+    windshield.rotation.x = 0.46;
+    const trimBand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.008, 0.115), canopyMat);
+    trimBand.position.set(0, 0.022, -0.008);
+    const doghouse = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.022, 0.074), bodyMat);
+    doghouse.position.set(0, 0.044, -0.006);
+
+    // Tail boom, vertical fin, stabilator
+    const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.145), bodyMat);
+    tailBoom.position.set(0, 0.02, 0.122);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.052, 0.03), bodyMat);
+    tailFin.position.set(0, 0.042, 0.195);
+    tailFin.rotation.x = -0.25;
+    const stabilator = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.006, 0.02), bodyMat);
+    stabilator.position.set(0, 0.016, 0.195);
+
+    // ESSS stub wings + twin miniguns + rocket pods + skids
+    const stubWings = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.008, 0.026), bodyMat);
+    stubWings.position.set(0, 0.016, -0.02);
+    const barrelGeo = new THREE.CylinderGeometry(0.0036, 0.004, 0.076, 8);
+    const podGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.054, 10);
+    for (const side of [-1, 1]) {
+      const gun = new THREE.Mesh(barrelGeo, gunMat);
+      gun.rotation.x = Math.PI * 0.5 + (cls.camera.fpvUptiltDeg * Math.PI) / 180;
+      gun.position.set(side * 0.068, 0.006, -0.052);
+      const pod = new THREE.Mesh(podGeo, gunMat);
+      pod.rotation.x = Math.PI * 0.5;
+      pod.position.set(side * 0.048, 0.006, -0.02);
+      const wheel = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.014, 0.022), gunMat);
+      wheel.position.set(side * 0.034, -0.012, -0.04);
+      group.add(gun, pod, wheel);
+    }
+
+    const tailLed = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.01, 0.01), tailLedMat);
+    tailLed.position.set(0, 0.068, 0.202);
+    group.add(cabin, nose, windshield, trimBand, doghouse, tailBoom, tailFin, stabilator, stubWings, tailLed);
+
+    const props = [];
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0, 0.062, -0.006);
+    mainRotor.userData.spinAxis = 'y';
+    const bladeGeo = new THREE.BoxGeometry(0.24, 0.0024, 0.016);
+    const bladeA = new THREE.Mesh(bladeGeo, rotorMat);
+    const bladeB = new THREE.Mesh(bladeGeo, rotorMat);
+    bladeB.rotation.y = Math.PI * 0.5;
+    mainRotor.add(bladeA, bladeB);
+    group.add(mainRotor);
+    props.push(mainRotor);
+
+    const tailRotor = new THREE.Group();
+    tailRotor.position.set(-0.014, 0.052, 0.202);
+    tailRotor.userData.spinAxis = 'x';
+    const tBladeGeo = new THREE.BoxGeometry(0.003, 0.054, 0.008);
+    const tA = new THREE.Mesh(tBladeGeo, rotorMat);
+    const tB = new THREE.Mesh(tBladeGeo, rotorMat);
+    tB.rotation.x = Math.PI * 0.5;
+    tailRotor.add(tA, tB);
+    group.add(tailRotor);
+    props.push(tailRotor);
+
+    group.scale.setScalar(scale);
+    return { group, props, tailLedMat, afterburner: null };
+  }
+
+  if (droneId === 'fighterjet') {
+    // Swept delta-wing tactical fighter jet with twin canted tails & afterburner cone
+    const jetMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x4b5664, roughness: 0.4, metalness: 0.52 });
+    const darkMat = isGhost
+      ? frameMat
+      : new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.35, metalness: 0.68 });
+    const glassMat = isGhost
+      ? canopyMat
+      : new THREE.MeshStandardMaterial({ color: 0x0e1d2c, roughness: 0.12, metalness: 0.88 });
+
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.024, 0.22), jetMat);
+    fuselage.position.set(0, 0.01, 0);
+    const radome = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.078, 8), darkMat);
+    radome.rotation.x = -Math.PI * 0.5;
+    radome.position.set(0, 0.01, -0.148);
+    const bubble = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.02, 0.074), glassMat);
+    bubble.position.set(0, 0.028, -0.058);
+    const intakeL = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.02, 0.088), darkMat);
+    intakeL.position.set(-0.028, 0.008, -0.015);
+    const intakeR = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.02, 0.088), darkMat);
+    intakeR.position.set(0.028, 0.008, -0.015);
+
+    // Swept delta wings + pilot-color wingtip stripes + vulcan cannon pods
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.005, 0.078), jetMat);
+      wing.position.set(side * 0.072, 0.01, 0.018);
+      wing.rotation.y = side * 0.42;
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.007, 0.058), canopyMat);
+      tip.position.set(side * 0.122, 0.011, 0.036);
+      tip.rotation.y = side * 0.42;
+      const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.044, 0.042), jetMat);
+      vFin.position.set(side * 0.028, 0.034, 0.088);
+      vFin.rotation.z = -side * 0.28;
+      const elev = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.004, 0.032), jetMat);
+      elev.position.set(side * 0.042, 0.01, 0.104);
+      elev.rotation.y = side * 0.3;
+      group.add(wing, tip, vFin, elev);
+    }
+
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.024, 10), darkMat);
+    nozzle.rotation.x = Math.PI * 0.5;
+    nozzle.position.set(0, 0.01, 0.118);
+
+    const abMat = new THREE.MeshBasicMaterial({
+      color: isGhost ? gCanopy : 0xff9b38,
+      transparent: true,
+      opacity: isGhost ? 0.35 : 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const afterburner = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.085, 10), abMat);
+    afterburner.rotation.x = Math.PI * 0.5;
+    afterburner.position.set(0, 0.01, 0.168);
+
+    const tailLed = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.006, 0.008), tailLedMat);
+    tailLed.position.set(0, 0.024, 0.112);
+
+    group.add(fuselage, radome, bubble, intakeL, intakeR, nozzle, afterburner, tailLed);
+    group.scale.setScalar(scale);
+    return { group, props: [], tailLedMat, afterburner };
+  }
 
   const deck = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.012, 0.056), frameMat);
   group.add(deck);
@@ -614,9 +768,12 @@ export class WorldManager {
       this._buildLightShafts(root, mapDef.lightShafts);
     }
 
-    // 5. Optional distant city skyline & moon
+    // 5. Optional distant city skyline, desert horizon mountains & moon
     if (mapDef.hasSkyline) {
       this._buildCitySkyline(root, mapDef.id === 'neon-downtown');
+    }
+    if (mapDef.hasDesertHorizon) {
+      this._buildDesertHorizon(root, mapDef.bounds);
     }
 
     // 6. All fixture light glows packed into 1 vertex-colored Points draw call!
@@ -823,6 +980,10 @@ export class WorldManager {
       floorTex = createSandstoneFloorTexture(14, 12);
       roughness = 0.92;
       metalness = 0.04;
+    } else if (mapDef.floorStyle === 'desertAirfield') {
+      floorTex = createDesertAirfieldTexture();
+      roughness = 0.9;
+      metalness = 0.05;
     } else if (mapDef.floorStyle === 'subway') {
       floorTex = createSubwayFloorTexture(16, 8);
       roughness = 0.54;
@@ -1052,6 +1213,39 @@ export class WorldManager {
     }
   }
 
+  _buildDesertHorizon(root, bounds) {
+    const geos = [];
+    let seed = 5509;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const rx = (bounds.maxX - bounds.minX) * 0.5 + 48;
+    const rz = (bounds.maxZ - bounds.minZ) * 0.5 + 48;
+    const ringCount = 28;
+    for (let i = 0; i < ringCount; i += 1) {
+      const a = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.08;
+      const distScale = 1.0 + rand() * 0.32;
+      const mx = Math.cos(a) * rx * distScale;
+      const mz = Math.sin(a) * rz * distScale;
+      const w = 36 + rand() * 44;
+      const d = 32 + rand() * 40;
+      const h = 42 + rand() * 56;
+      // Stepped distant desert mountain + flat mesa top
+      geos.push(makeBoxGeo(w, h * 0.58, d, mx, h * 0.29 - 2, mz, 0, a + 0.3, 0));
+      geos.push(makeBoxGeo(w * 0.62, h * 0.42, d * 0.62, mx, h * 0.72 - 2, mz, 0, a + 0.5, 0));
+    }
+    const merged = mergeBufferGeometries(geos);
+    for (const g of geos) if (g !== merged) g.dispose();
+    if (!merged) return;
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x6f4b3a,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
+    root.add(new THREE.Mesh(merged, mat));
+  }
+
   _buildMovers(root, moverDefs) {
     for (const def of moverDefs) {
       if (def.type === 'fan') {
@@ -1130,6 +1324,29 @@ export class WorldManager {
         g.add(new THREE.Mesh(merged, mat));
         root.add(g);
         this.movers.push({ type: 'spinY', obj: g, speed: def.speed || 1.2 });
+      } else if (def.type === 'windTurbine') {
+        const g = new THREE.Group();
+        g.position.set(...def.pos);
+        const h = def.height || 22;
+        const r = def.radius || 6.5;
+        const mastMat = new THREE.MeshStandardMaterial({ color: 0xd4dde8, roughness: 0.5, metalness: 0.35 });
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.75, h, 8), mastMat);
+        mast.position.y = h * 0.5;
+        const hub = new THREE.Group();
+        hub.position.set(0, h, 0.7);
+        const parts = [];
+        for (let b = 0; b < 3; b += 1) {
+          const ang = (b * Math.PI * 2) / 3;
+          parts.push(
+            makeBoxGeo(0.55, r, 0.14, Math.sin(ang) * r * 0.5, Math.cos(ang) * r * 0.5, 0, 0, 0, -ang)
+          );
+        }
+        const merged = mergeBufferGeometries(parts);
+        parts.forEach((p) => p.dispose());
+        hub.add(new THREE.Mesh(merged, mastMat));
+        g.add(mast, hub);
+        root.add(g);
+        this.movers.push({ type: 'fan', obj: hub, axis: 'z', speed: def.speed || 0.9 });
       } else if (def.type === 'craneTrolley') {
         const g = new THREE.Group();
         g.position.set(...def.origin);

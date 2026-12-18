@@ -2259,3 +2259,52 @@ body {
   font-weight: 700;
   letter-spacing: 0.06em;
 }
+
+.lobby-aircraft-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lobby-aircraft-row .chip.active {
+  color: var(--cyan);
+  border-color: var(--cyan);
+  background: rgba(46, 230, 197, 0.16);
+}
+
+#combat-jet-telemetry[hidden],
+#combat-ab-badge[hidden] {
+  display: none;
+}
+
+.combat-jet-telemetry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 10px;
+  border-right: 1px solid rgba(164, 184, 212, 0.22);
+}
+
+.combat-ab-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #111722;
+  background: var(--amber);
+}
+
+.ww2-reticle.jet-hud .ww2-ring-outer {
+  border-color: rgba(46, 230, 197, 0.8);
+}
+
+.ww2-reticle.jet-hud .ww2-ring-inner,
+.ww2-reticle.jet-hud .ww2-cross-h,
+.ww2-reticle.jet-hud .ww2-cross-v {
+  border-color: rgba(46, 230, 197, 0.55);
+  background-color: rgba(46, 230, 197, 0.55);
+}
+
+.ww2-reticle.jet-hud .ww2-dot {
+  background: #2ee6c5;
+}

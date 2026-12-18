@@ -1,10 +1,11 @@
-// Persistent settings manager backed by localStorage (v7, auto-migrating v6/v5/v4/v3/v2 values).
-// Defaults keep v1-v4 proven Whoop values while supporting 5 drone classes, 8 maps,
+// Persistent settings manager backed by localStorage (v8, auto-migrating v7/v6/v5/v4/v3/v2 values).
+// Defaults keep v1-v4 proven Whoop values while supporting 8 aircraft classes, 9 maps,
 // Fast/Full graphics tiers, outdoor alternate weather, wind toggle, motor lag,
 // Betaflight rates presets, toggleable flight HUD, Blackbox telemetry OSD, and multiplayer profile.
 
 import { DEFAULT_SETTINGS, DRONE_CLASSES, PILOT_COLORS, RATES_PRESETS, getDroneClass } from './config.js';
 
+const STORAGE_KEY_V8 = 'whoop_sim_v8_settings';
 const STORAGE_KEY_V7 = 'whoop_sim_v7_settings';
 const STORAGE_KEY_V6 = 'whoop_sim_v6_settings';
 const STORAGE_KEY_V5 = 'whoop_sim_v5_settings';
@@ -27,6 +28,7 @@ export class SettingsManager {
       'neon-downtown',
       'red-rock-canyon',
       'metro-subway',
+      'iron-mesa',
     ]
   ) {
     this.validMapIds = new Set(validMapIds);
@@ -37,16 +39,18 @@ export class SettingsManager {
   _load() {
     const out = { ...DEFAULT_SETTINGS };
     try {
-      const rawV7 = window.localStorage.getItem(STORAGE_KEY_V7);
-      const rawV6 = !rawV7 && window.localStorage.getItem(STORAGE_KEY_V6);
+      const rawV8 = window.localStorage.getItem(STORAGE_KEY_V8);
+      const rawV7 = !rawV8 && window.localStorage.getItem(STORAGE_KEY_V7);
+      const rawV6 = !rawV8 && !rawV7 && window.localStorage.getItem(STORAGE_KEY_V6);
       const rawLegacy =
+        !rawV8 &&
         !rawV7 &&
         !rawV6 &&
         (window.localStorage.getItem(STORAGE_KEY_V5) ||
           window.localStorage.getItem(STORAGE_KEY_V4) ||
           window.localStorage.getItem(STORAGE_KEY_V3) ||
           window.localStorage.getItem(STORAGE_KEY_V2));
-      const raw = rawV7 || rawV6 || rawLegacy;
+      const raw = rawV8 || rawV7 || rawV6 || rawLegacy;
       if (!raw) return out;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return out;
@@ -143,7 +147,7 @@ export class SettingsManager {
         }
       }
 
-      if (rawV7 || rawV6) {
+      if (rawV8 || rawV7 || rawV6) {
         if (parsed.graphicsTier === 'fast' || parsed.graphicsTier === 'full') {
           out.graphicsTier = parsed.graphicsTier;
         }
@@ -153,15 +157,15 @@ export class SettingsManager {
         if (typeof parsed.blackboxOsdEnabled === 'boolean') {
           out.blackboxOsdEnabled = parsed.blackboxOsdEnabled;
         }
-        if (rawV6) {
-          window.localStorage.setItem(STORAGE_KEY_V7, JSON.stringify(out));
+        if (rawV7 || rawV6) {
+          window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(out));
         }
       } else if (rawLegacy) {
-        // Fast wins once on v5/v4/v3/v2 -> v7 migration; subsequent v7 edits stick.
+        // Fast wins once on v5/v4/v3/v2 -> v8 migration; subsequent v8 edits stick.
         out.graphicsTier = 'fast';
         out.showFlightHud = false;
         out.blackboxOsdEnabled = false;
-        window.localStorage.setItem(STORAGE_KEY_V7, JSON.stringify(out));
+        window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(out));
       }
     } catch {
       // Ignore storage errors
@@ -171,7 +175,7 @@ export class SettingsManager {
 
   _save() {
     try {
-      window.localStorage.setItem(STORAGE_KEY_V7, JSON.stringify(this.values));
+      window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(this.values));
     } catch {
       // Ignore storage quota or private mode
     }

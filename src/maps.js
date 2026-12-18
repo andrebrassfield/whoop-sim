@@ -1365,6 +1365,214 @@ function buildMetroSubway() {
   };
 }
 
+function buildIronMesa() {
+  const solids = [
+    // 1. North Fly-Through Steel Hangar ([-28, 0, -28], open East-West ends: 28m long x 20m wide x 13m tall)
+    box('hangar-n-wall-n', 'hangarSteel', [-28, 6.0, -37.5], [28.0, 12.0, 1.0]),
+    box('hangar-n-wall-s', 'hangarSteel', [-28, 6.0, -18.5], [28.0, 12.0, 1.0]),
+    box('hangar-n-roof', 'hangarRoof', [-28, 12.6, -28.0], [29.0, 1.2, 21.0]),
+    box('hangar-n-trim-w', 'accentAmber', [-42.2, 12.6, -28.0], [0.4, 0.8, 20.6]),
+    box('hangar-n-trim-e', 'accentAmber', [-13.8, 12.6, -28.0], [0.4, 0.8, 20.6]),
+
+    // 2. South Fly-Through Steel Hangar ([30, 0, 28], open East-West ends)
+    box('hangar-s-wall-n', 'hangarSteel', [30, 6.0, 18.5], [28.0, 12.0, 1.0]),
+    box('hangar-s-wall-s', 'hangarSteel', [30, 6.0, 37.5], [28.0, 12.0, 1.0]),
+    box('hangar-s-roof', 'hangarRoof', [30, 12.6, 28.0], [29.0, 1.2, 21.0]),
+    box('hangar-s-trim-w', 'accentCyan', [15.8, 12.6, 28.0], [0.4, 0.8, 20.6]),
+    box('hangar-s-trim-e', 'accentCyan', [44.2, 12.6, 28.0], [0.4, 0.8, 20.6]),
+
+    // 3. Air Traffic Control Tower ([4, 0, -34], 22m tall + observation cab)
+    box('atc-base', 'concrete', [4, 4.0, -34], [7.5, 8.0, 7.5]),
+    box('atc-shaft', 'concrete', [4, 13.5, -34], [4.4, 11.0, 4.4]),
+    box('atc-cab', 'hangarSteel', [4, 20.8, -34], [8.2, 3.6, 8.2]),
+    box('atc-glass', 'accentAmber', [4, 21.0, -34], [8.5, 1.6, 8.5]),
+    box('atc-roof', 'hangarRoof', [4, 23.0, -34], [9.2, 0.8, 9.2]),
+
+    // 4. Fuel Depot Tank Farm & Pipe Bridge ([-56, 0, 22])
+    cyl('fuel-tank-1', 'fuelTan', [-62, 4.5, 18], 3.4, 3.4, 9.0, 14),
+    cyl('fuel-tank-2', 'fuelTan', [-52, 4.5, 18], 3.4, 3.4, 9.0, 14),
+    cyl('fuel-tank-3', 'fuelTan', [-62, 4.5, 28], 3.4, 3.4, 9.0, 14),
+    cyl('fuel-tank-4', 'fuelTan', [-52, 4.5, 28], 3.4, 3.4, 9.0, 14),
+    box('fuel-pipe-deck', 'hangarRoof', [-57, 10.2, 23], [18.0, 1.0, 3.2]),
+
+    // 5. Tarmac Blast Walls & Helicopter Ambush Revetments
+    box('blast-1', 'concrete', [-12, 2.2, 12], [11.0, 4.4, 1.4]),
+    box('blast-2', 'concrete', [14, 2.2, -12], [11.0, 4.4, 1.4]),
+    box('blast-3', 'concrete', [-44, 2.4, -4], [1.4, 4.8, 12.0]),
+    box('blast-4', 'concrete', [46, 2.4, 4], [1.4, 4.8, 12.0]),
+
+    // 6. West Twin Red-Rock Mesas & Fly-Through Canyon Arch (x = -118..-78)
+    box('mesa-w-n1', 'sandstone', [-100, 14.0, -56], [36.0, 28.0, 36.0]),
+    box('mesa-w-n2', 'sandstoneTop', [-100, 36.0, -56], [26.0, 16.0, 26.0]),
+    box('mesa-w-n3', 'sandstone', [-100, 49.0, -56], [16.0, 10.0, 16.0]),
+
+    box('mesa-w-s1', 'sandstone', [-98, 13.0, 56], [36.0, 26.0, 36.0]),
+    box('mesa-w-s2', 'sandstoneTop', [-98, 33.0, 56], [24.0, 14.0, 24.0]),
+    box('mesa-w-s3', 'sandstone', [-98, 44.0, 56], [14.0, 8.0, 14.0]),
+
+    // Fly-Through Sandstone Arch (24m wide x 24m tall clear span underneath!)
+    box('arch-pillar-n', 'sandstone', [-96, 12.0, -18], [14.0, 24.0, 10.0]),
+    box('arch-pillar-s', 'sandstone', [-96, 12.0, 18], [14.0, 24.0, 10.0]),
+    box('arch-lintel', 'sandstoneTop', [-96, 28.5, 0], [16.0, 9.0, 48.0]),
+    box('arch-cap', 'sandstone', [-96, 35.5, 0], [11.0, 5.0, 32.0]),
+
+    // 7. East Mountain Gorge & 84m Elevated Concrete Viaduct Bridge (x = +78..+122)
+    box('east-ridge-n1', 'sandstone', [100, 16.0, -64], [38.0, 32.0, 42.0]),
+    box('east-ridge-n2', 'sandstoneTop', [102, 41.0, -64], [26.0, 18.0, 28.0]),
+    box('east-ridge-n3', 'sandstone', [104, 56.0, -64], [14.0, 12.0, 16.0]),
+
+    box('east-ridge-s1', 'sandstone', [100, 15.0, 64], [38.0, 30.0, 42.0]),
+    box('east-ridge-s2', 'sandstoneTop', [102, 39.0, 64], [26.0, 18.0, 28.0]),
+    box('east-ridge-s3', 'sandstone', [104, 53.0, 64], [14.0, 10.0, 16.0]),
+
+    // Viaduct Bridge Deck (y = 26m, spanning z = -42..+42 with 3 open arch bays underneath)
+    box('viaduct-deck', 'concrete', [96, 26.0, 0], [11.0, 2.4, 86.0]),
+    box('viaduct-rail-w', 'accentAmber', [90.7, 27.9, 0], [0.4, 1.4, 86.0]),
+    box('viaduct-rail-e', 'accentAmber', [101.3, 27.9, 0], [0.4, 1.4, 86.0]),
+    box('viaduct-pier-n', 'concrete', [96, 12.5, -24], [5.5, 25.0, 5.5]),
+    box('viaduct-pier-c', 'concrete', [96, 12.5, 0], [5.5, 25.0, 5.5]),
+    box('viaduct-pier-s', 'concrete', [96, 12.5, 24], [5.5, 25.0, 5.5]),
+
+    // 8. North Peak Radar & Radio Spire (peak [16, 0, -88], spire top y = 78m)
+    box('peak-n-1', 'sandstone', [16, 13.0, -88], [44.0, 26.0, 34.0]),
+    box('peak-n-2', 'sandstoneTop', [16, 33.0, -88], [28.0, 14.0, 22.0]),
+    box('peak-n-3', 'sandstone', [16, 45.5, -88], [14.0, 11.0, 14.0]),
+    box('spire-mast', 'hangarRoof', [16, 64.0, -88], [1.6, 26.0, 1.6]),
+    box('spire-cross-1', 'accentRed', [16, 64.0, -88], [8.5, 0.7, 0.7]),
+    box('spire-cross-2', 'accentRed', [16, 72.0, -88], [5.5, 0.7, 0.7]),
+    box('spire-beacon', 'accentRed', [16, 78.0, -88], [2.2, 2.0, 2.2]),
+
+    // 9. South Canyon Fortress Outpost ([-14, 0, 88])
+    box('outpost-wall-w', 'sandstone', [-32, 8.0, 88], [10.0, 16.0, 28.0]),
+    box('outpost-wall-e', 'sandstone', [4, 8.0, 88], [10.0, 16.0, 28.0]),
+    box('outpost-bridge', 'concrete', [-14, 14.0, 88], [26.0, 2.4, 8.0]),
+    box('outpost-tower-w', 'concrete', [-32, 21.0, 78], [6.5, 10.0, 6.5]),
+    box('outpost-tower-e', 'concrete', [4, 21.0, 98], [6.5, 10.0, 6.5]),
+    box('outpost-bunker', 'hangarSteel', [-14, 3.0, 96], [14.0, 6.0, 8.0]),
+
+    // 10. Desert Hoodoo Slalom Spires in NW & SE Quadrants
+    cyl('hoodoo-nw-1', 'sandstoneTop', [-54, 14.0, -68], 2.8, 4.6, 28.0, 10),
+    cyl('hoodoo-nw-2', 'sandstone', [-34, 11.0, -78], 2.4, 4.0, 22.0, 10),
+    cyl('hoodoo-se-1', 'sandstoneTop', [56, 15.0, 74], 3.0, 4.8, 30.0, 10),
+    cyl('hoodoo-se-2', 'sandstone', [36, 11.5, 82], 2.4, 4.0, 23.0, 10),
+  ];
+
+  const glowLights = [
+    { pos: [-28, 10.5, -28], color: 0xffb84d, scale: 8.5 },
+    { pos: [30, 10.5, 28], color: 0x2ee6c5, scale: 8.5 },
+    { pos: [4, 22.5, -34], color: 0xffaa3b, scale: 7.0 },
+    { pos: [16, 79.2, -88], color: 0xff4d4d, scale: 8.0 },
+    { pos: [-96, 22.0, 0], color: 0xffc878, scale: 10.0 },
+    { pos: [96, 28.0, 0], color: 0xffaa3b, scale: 10.0 },
+  ];
+
+  const movers = [
+    { type: 'radar', pos: [4, 23.4, -34], speed: 1.35 },
+    { type: 'windTurbine', pos: [-72, 0, -82], height: 24, radius: 7.2, speed: 0.95 },
+    { type: 'windTurbine', pos: [-48, 0, -94], height: 22, radius: 6.6, speed: 1.1 },
+    { type: 'soaringBird', center: [-36, 0, -18], y: 38, rx: 28, rz: 22, speed: 0.42 },
+    { type: 'soaringBird', center: [42, 0, 20], y: 44, rx: 32, rz: 24, speed: -0.36 },
+    { type: 'soaringBird', center: [-68, 0, 32], y: 34, rx: 22, rz: 18, speed: 0.48 },
+    { type: 'soaringBird', center: [62, 0, -34], y: 50, rx: 26, rz: 22, speed: -0.32 },
+  ];
+
+  return {
+    id: 'iron-mesa',
+    name: 'Iron Mesa Valley',
+    shortName: 'IRON MESA',
+    subtitle: 'Massive 280x240m desert airbase & mountain canyon PvP arena with fly-through hangars, rock arch, and viaduct.',
+    ambience: 'desert',
+    bounds: { minX: -140, maxX: 140, minY: 0, maxY: 96, minZ: -120, maxZ: 120 },
+    openCeiling: true,
+    wind: { base: [2.2, 0, 0.9], gustAmp: 1.4, gustFreq: 0.25, turbulence: 0.35 },
+    altWeather: {
+      label: 'Desert Sandstorm',
+      bg: 0x4a2a1c,
+      fogColor: 0x5c3422,
+      fogNear: 28,
+      fogFar: 260,
+      hemiSky: 0xffb884,
+      hemiGround: 0x3b2216,
+      hemiIntensity: 1.05,
+      dirColor: 0xff9e5e,
+      dirIntensity: 1.18,
+      dustColor: 0xf4b678,
+      dustCount: 420,
+      windStreaks: true,
+      windMult: 2.1,
+    },
+    medals: { gold: 46000, silver: 60000, bronze: 78000 },
+    atmosphere: {
+      bg: 0x3b6088,
+      fogColor: 0x6c7c92,
+      fogNear: 55,
+      fogFar: 360,
+      hemiSky: 0xdbeeff,
+      hemiGround: 0x704c34,
+      hemiIntensity: 1.15,
+      dirColor: 0xffe4b8,
+      dirIntensity: 1.32,
+      dirPos: [85, 110, 60],
+      dustColor: 0xf2c996,
+      dustCount: 220,
+      windStreaks: false,
+    },
+    floorStyle: 'desertAirfield',
+    wallStyle: 'none',
+    hasDesertHorizon: true,
+    palette: {
+      sandstone: { color: 0x9b5636, roughness: 0.92, metalness: 0.04 },
+      sandstoneTop: { color: 0xb66d46, roughness: 0.88, metalness: 0.04 },
+      concrete: { color: 0x555c66, roughness: 0.82, metalness: 0.14 },
+      hangarSteel: { color: 0x313944, roughness: 0.54, metalness: 0.45 },
+      hangarRoof: { color: 0x454f5e, roughness: 0.48, metalness: 0.52 },
+      fuelTan: { color: 0x8f7a5b, roughness: 0.62, metalness: 0.25 },
+      accentAmber: { color: 0xffaa3b, emissive: 0xb86a14, emissiveIntensity: 0.85, roughness: 0.3 },
+      accentCyan: { color: 0x2ee6c5, emissive: 0x189c86, emissiveIntensity: 0.85, roughness: 0.3 },
+      accentRed: { color: 0xff4d4d, emissive: 0xd42222, emissiveIntensity: 1.1, roughness: 0.3 },
+    },
+    solids,
+    glowLights,
+    movers,
+    gateSpec: { innerWidth: 6.2, innerHeight: 5.0, frameThickness: 0.2, frameDepth: 0.24 },
+    gateColors: [0xffaa3b, 0x2ee6c5, 0xf59e42, 0x38bdf8],
+    launchPad: { x: -64.0, y: 0.1, z: 0.0, yaw: -Math.PI * 0.5 },
+    freeSpawn: { x: -6.0, y: 0.1, z: 0.0, yaw: -Math.PI * 0.5 },
+    pvpSpawns: [
+      { x: -46.0, y: 0.1, z: -28.0, yaw: -Math.PI * 0.5 },
+      { x: 48.0, y: 0.1, z: 28.0, yaw: Math.PI * 0.5 },
+      { x: -72.0, y: 0.1, z: 0.0, yaw: -Math.PI * 0.5 },
+      { x: 68.0, y: 0.1, z: 0.0, yaw: Math.PI * 0.5 },
+      { x: 0.0, y: 0.1, z: -60.0, yaw: Math.PI },
+      { x: -14.0, y: 0.1, z: 62.0, yaw: 0 },
+    ],
+    orbitDefaultPos: { x: 0, y: 58, z: 112 },
+    orbitDefaultTarget: { x: 0, y: 12, z: 0 },
+    gates: [
+      { id: 1, pos: [-38.0, 5.2, 0.0], normal: [1, 0, 0] },
+      { id: 2, pos: [18.0, 5.6, 0.0], normal: [1, 0, 0] },
+      { id: 3, pos: [66.0, 10.0, 12.0], normal: [0.85, 0.2, 0.48] },
+      { id: 4, pos: [96.0, 14.0, 24.0], normal: [0, 0, 1] },
+      { id: 5, pos: [74.0, 18.0, 44.0], normal: [-0.82, 0.15, 0.55] },
+      { id: 6, pos: [30.0, 6.2, 28.0], normal: [-1, 0, 0] },
+      { id: 7, pos: [-8.0, 8.0, 48.0], normal: [-0.45, 0.1, 0.88] },
+      { id: 8, pos: [-14.0, 9.0, 88.0], normal: [-0.95, 0.1, 0.25] },
+      { id: 9, pos: [-56.0, 15.0, 52.0], normal: [-0.72, 0.12, -0.68] },
+      { id: 10, pos: [-96.0, 13.0, 12.0], normal: [0, 0, -1] },
+      { id: 11, pos: [-96.0, 13.0, -12.0], normal: [0, 0, -1] },
+      { id: 12, pos: [-72.0, 18.0, -48.0], normal: [0.72, 0.15, -0.68] },
+      { id: 13, pos: [-34.0, 14.0, -64.0], normal: [0.92, 0.1, -0.35] },
+      { id: 14, pos: [16.0, 56.0, -68.0], normal: [0.88, 0.25, 0.4] },
+      { id: 15, pos: [66.0, 32.0, -34.0], normal: [0.5, -0.2, 0.84] },
+      { id: 16, pos: [96.0, 34.0, 0.0], normal: [0, 0, 1] },
+      { id: 17, pos: [52.0, 18.0, -24.0], normal: [-0.95, -0.15, -0.2] },
+      { id: 18, pos: [-28.0, 6.2, -28.0], normal: [-1, 0, 0] },
+      { id: 19, pos: [-68.0, 8.0, -14.0], normal: [-0.4, -0.15, 0.9] },
+      { id: 20, pos: [-68.0, 5.2, 0.0], normal: [1, 0, 0] },
+    ],
+  };
+}
+
 export const MAPS = {
   'neon-bando': buildNeonBando(),
   'gym-whoop': buildGymWhoop(),
@@ -1374,6 +1582,7 @@ export const MAPS = {
   'neon-downtown': buildNeonDowntown(),
   'red-rock-canyon': buildRedRockCanyon(),
   'metro-subway': buildMetroSubway(),
+  'iron-mesa': buildIronMesa(),
 };
 
 export const MAP_ORDER = [
@@ -1385,6 +1594,7 @@ export const MAP_ORDER = [
   'neon-downtown',
   'red-rock-canyon',
   'metro-subway',
+  'iron-mesa',
 ];
 
 export function getMapDef(id) {

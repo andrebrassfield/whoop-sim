@@ -15,6 +15,7 @@ const AMBIENCE_PROFILES = {
   downtown: { noiseFreq: 1650, noiseQ: 0.55, noiseGain: 0.042, droneHz: 64, droneGain: 0.015, wave: 'triangle' },
   canyon: { noiseFreq: 520, noiseQ: 1.9, noiseGain: 0.034, droneHz: 84, droneGain: 0.008, wave: 'sine' },
   subway: { noiseFreq: 115, noiseQ: 1.1, noiseGain: 0.03, droneHz: 55, droneGain: 0.024, wave: 'sawtooth' },
+  desert: { noiseFreq: 460, noiseQ: 1.6, noiseGain: 0.032, droneHz: 68, droneGain: 0.009, wave: 'sine' },
 };
 
 export class AudioEngine {
@@ -281,14 +282,18 @@ export class AudioEngine {
 
     const motorVol =
       (thr > 0.03 ? 0.018 + thr * 0.052 : 0.004) * a.gainScale * stutterChop;
-    this.motorGain.gain.setTargetAtTime(motorVol, now, 0.025);
+    const rotorPulse = a.rotorSlap
+      ? 0.55 + 0.45 * Math.sin(now * (9.5 + thr * 8.5) * Math.PI * 2)
+      : 1.0;
+    this.motorGain.gain.setTargetAtTime(motorVol * rotorPulse, now, 0.025);
 
-    const speedNorm = Math.min(1, (speed || 0) / 18);
+    const speedNorm = Math.min(1, (speed || 0) / (a.jetEngine ? 72 : 18));
     const ambientWind = Math.max(0, Math.min(1, windIntensity || 0));
-    const windLevel = Math.min(1, speedNorm * 0.85 + ambientWind * 0.22);
-    const windHz = 220 + speedNorm * 950 + ambientWind * 180;
+    const jetBoost = a.jetEngine ? Math.max(0.25, thr * 0.85) : 0;
+    const windLevel = Math.min(1.25, speedNorm * 0.85 + ambientWind * 0.22 + jetBoost * 0.45);
+    const windHz = (a.jetEngine ? 340 : 220) + speedNorm * 950 + jetBoost * 420 + ambientWind * 180;
     this.windFilter.frequency.setTargetAtTime(windHz, now, 0.06);
-    this.windGain.gain.setTargetAtTime(windLevel * 0.075, now, 0.06);
+    this.windGain.gain.setTargetAtTime(windLevel * (a.jetEngine ? 0.11 : 0.075), now, 0.06);
 
     // Per-map ambient soundscape
     const p = AMBIENCE_PROFILES[this.ambienceType] || AMBIENCE_PROFILES.bando;
@@ -492,47 +497,51 @@ export class AudioEngine {
     }
   }
 
-  playWw2Gunshot(isRemote = false, distMeters = 0) {
+  playWw2Gunshot(isRemote = false, distMeters = 0, style = 'ww2') {
     if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
-    if (isRemote && distMeters >= 55) return;
-    const scale = isRemote ? Math.max(0.08, 1 - distMeters / 55) * 0.45 : 1.0;
+    if (isRemote && distMeters >= 85) return;
+    const scale = isRemote ? Math.max(0.06, 1 - distMeters / 85) * 0.45 : 1.0;
     const now = this.ctx.currentTime;
 
-    // Low mechanical WW2 cannon punch
+    const isVulcan = style === 'vulcan';
+    const isMinigun = style === 'minigun';
+    const oscStartHz = isVulcan ? 240 : isMinigun ? 195 : 165;
+    const oscEndHz = isVulcan ? 64 : isMinigun ? 52 : 42;
+    const dur = isVulcan ? 0.048 : isMinigun ? 0.058 : 0.075;
+
     const thump = this.ctx.createOscillator();
     const tg = this.ctx.createGain();
     thump.type = 'sawtooth';
-    thump.frequency.setValueAtTime(165, now);
-    thump.frequency.exponentialRampToValueAtTime(42, now + 0.068);
+    thump.frequency.setValueAtTime(oscStartHz, now);
+    thump.frequency.exponentialRampToValueAtTime(oscEndHz, now + dur);
     tg.gain.setValueAtTime(0.0005, now);
-    tg.gain.linearRampToValueAtTime(0.11 * scale, now + 0.005);
-    tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.078);
+    tg.gain.linearRampToValueAtTime((isVulcan ? 0.095 : 0.11) * scale, now + 0.004);
+    tg.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.008);
     thump.connect(tg);
     tg.connect(this.masterGain);
     thump.start(now);
-    thump.stop(now + 0.085);
+    thump.stop(now + dur + 0.015);
 
-    // Filtered powder bark + metallic bolt clack
     if (this.noiseBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(isRemote ? 720 : 940, now);
-      bp.Q.value = 1.05;
+      bp.frequency.setValueAtTime(isRemote ? 720 : isVulcan ? 1350 : 940, now);
+      bp.Q.value = isVulcan ? 0.9 : 1.05;
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.0005, now);
-      ng.gain.linearRampToValueAtTime(0.13 * scale, now + 0.004);
-      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      ng.gain.linearRampToValueAtTime(0.12 * scale, now + 0.003);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.01);
       src.connect(bp);
       bp.connect(ng);
       ng.connect(this.masterGain);
       src.start(now);
-      src.stop(now + 0.095);
+      src.stop(now + dur + 0.018);
     }
 
     if (!isRemote) {
-      this.playTone(1850, 0.018, 0.022, 'square', 0.018);
+      this.playTone(isVulcan ? 2250 : 1850, 0.015, 0.02, 'square', 0.014);
     }
   }
 

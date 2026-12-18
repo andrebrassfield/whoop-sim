@@ -1,6 +1,6 @@
-# Whoop Sim v7
+# Whoop Sim v8
 
-Local, offline-first browser FPV and tinywhoop simulator for macOS and Windows (Chrome, Edge, Safari, Firefox), with optional drop-in multiplayer lobbies. Built with vendored Three.js (r187), zero client npm dependencies, zero build step, and zero runtime network calls in solo flight. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
+Local, offline-first browser FPV, rotorcraft, and combat jet simulator for macOS and Windows (Chrome, Edge, Safari, Firefox), with drop-in multiplayer lobbies and mixed-aircraft PvP dogfighting. Built with vendored Three.js (r187), zero client npm dependencies, zero build step, and zero runtime network calls in solo flight. Supports DualSense Edge (PS5) out of the box, DJI FPV Remote Controllers over USB-C, generic USB/Bluetooth gamepads via an in-sim Bind Sticks wizard, and a full keyboard mirror.
 
 ## Play It Now (No Download)
 
@@ -50,6 +50,14 @@ No installs, no admin rights, and no build step required.
   3. Plug the USB-C cable into your PC, then **power on the controller** (short press, then press and hold until the battery LEDs chime on).
   4. Open **Settings** (`O` or `Tab`) -> **Controller** and run the **Bind Sticks Wizard** to map and save your sticks.
   5. If the controller does not appear in the gamepad list (or axes stay stuck in Chrome/Edge), click **Connect DJI (WebHID 0x2ca3)** in Chrome or Edge and select the DJI device in the browser prompt.
+
+## What Is New in v8
+
+- **UH-60 Black Hawk (`blackhawk`)**: Oversized `4.0x` scale stealth combat helicopter preserving the Mode 2 FPV drone feel (`flightModel: 'quad'`), 4-blade main rotor + X-axis tail rotor, ESSS weapon stubs, twin 7.62mm miniguns (`80ms` cadence, `18` dmg, amber tracers), and rhythmic rotor blade-slap synthesis.
+- **F-22 Raptor FPV Jet (`fighterjet`)**: `4.4x` swept delta-wing combat jet with aerodynamic forward-thrust flight (`flightModel: 'jet'`, airborne launch at `14m` altitude / `34 m/s`, wing lift, lateral/vertical keel stabilization, `24-88 m/s` envelope, Acro loops/Split-S/rolls), animated additive afterburner cone, 20mm Vulcan cannon (`67ms` cadence, `16` dmg, `145 m/s` cyan-gold tracers), jet HUD reticle + speed/altitude/`AB` readout, and jet turbine synthesis.
+- **Iron Mesa Valley (`iron-mesa`) Dedicated PvP Arena**: Massive `280x240x96m` open-ceiling desert airbase & mountain canyon map with runway, twin `H` helipads, North & South fly-through hangars, ATC radar tower, fuel tank farm & pipe bridge, tarmac blast revetments, West twin mesas with a fly-through sandstone arch, East ridge with `84m` concrete viaduct bridge, `78m` radio spire peak, South canyon fortress outpost, 2 spinning wind turbines, 4 soaring canyon hawks, 6 dispersed `pvpSpawns`, 20 wide `6.2x5.0m` race gates, and optional `Desert Sandstorm` weather.
+- **Mixed-Aircraft & Matched Dogfight Loadouts**: Host can select Combat Loadout (`Open: Jet / Heli / Gunship`, `All WW2 Gunships`, `All Black Hawks`, `All Fighter Jets`) and launch straight into **Iron Mesa Dogfight** or switch aircraft on the fly inside the Lobby (`U`).
+- **Clean v7 -> v8 Migration**: `whoop_sim_v8_settings` auto-migrates saved `v7` (and `v6`/`v5`/`v4`/`v3`/`v2`) preferences cleanly while enabling `iron-mesa` and all 7 aircraft classes.
 
 ## What Is New in v7
 

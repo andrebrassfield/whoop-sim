@@ -14,6 +14,7 @@ export class LobbyUI {
     onHostRoomUpdate,
     onStartRace,
     onStartDogfight,
+    onSelectAircraft,
     onFreeFly,
     onProfileChange,
     onLeaveRoom,
@@ -25,6 +26,7 @@ export class LobbyUI {
     this.onHostRoomUpdate = onHostRoomUpdate;
     this.onStartRace = onStartRace;
     this.onStartDogfight = onStartDogfight;
+    this.onSelectAircraft = onSelectAircraft;
     this.onFreeFly = onFreeFly;
     this.onProfileChange = onProfileChange;
     this.onLeaveRoom = onLeaveRoom;
@@ -63,9 +65,12 @@ export class LobbyUI {
     this.selCourse = document.getElementById('lobby-course-select');
     this.selWeather = document.getElementById('lobby-weather-select');
     this.selMode = document.getElementById('lobby-mode-select');
+    this.selLoadout = document.getElementById('lobby-loadout-select');
     this.selLaps = document.getElementById('lobby-laps-select');
     this.selClassRule = document.getElementById('lobby-class-rule-select');
+    this.aircraftRow = document.getElementById('lobby-aircraft-row');
 
+    this.btnIronMesaDogfight = document.getElementById('btn-lobby-iron-mesa-df');
     this.btnStartDogfight = document.getElementById('btn-lobby-start-dogfight');
     this.btnStartRace = document.getElementById('btn-lobby-start-race');
     this.btnFreeFly = document.getElementById('btn-lobby-free-fly');
@@ -213,10 +218,28 @@ export class LobbyUI {
     this.selLaps?.addEventListener('change', emitHostPatch);
     this.selClassRule?.addEventListener('change', emitHostPatch);
 
+    const aircraftBtns = this.aircraftRow?.querySelectorAll('[data-aircraft]') || [];
+    for (const btn of aircraftBtns) {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.aircraft;
+        if (!id) return;
+        this.onSelectAircraft?.(id);
+        this.render();
+      });
+    }
+
+    this.btnIronMesaDogfight?.addEventListener('click', () => {
+      if (!this.net.connected || !this.net.isHost) return;
+      this.podiumDismissed = false;
+      const loadout = this.selLoadout?.value || 'open';
+      this.onStartDogfight?.({ killLimit: 10, loadout, mapId: 'iron-mesa' });
+    });
+
     this.btnStartDogfight?.addEventListener('click', () => {
       if (!this.net.connected || !this.net.isHost) return;
       this.podiumDismissed = false;
-      this.onStartDogfight?.(10);
+      const loadout = this.selLoadout?.value || 'open';
+      this.onStartDogfight?.({ killLimit: 10, loadout });
     });
 
     this.btnStartRace?.addEventListener('click', () => {
@@ -242,7 +265,8 @@ export class LobbyUI {
       if (this.elPodium) this.elPodium.hidden = true;
       if (this.net.isHost) {
         if (this.net.roomSettings?.mode === 'dogfight' || this.net.roomDogfight?.winnerId) {
-          this.onStartDogfight?.(this.net.roomDogfight?.killLimit || 10);
+          const loadout = this.selLoadout?.value || 'open';
+          this.onStartDogfight?.({ killLimit: this.net.roomDogfight?.killLimit || 10, loadout });
         } else {
           const laps = Number(this.selLaps?.value || this.net.roomSettings?.laps || 3);
           this.onStartRace?.(laps);
@@ -366,6 +390,11 @@ export class LobbyUI {
     }
     this._renderSwatches();
     this._syncRelayHint();
+    const activeDroneId = this.settings.get('droneId');
+    const aircraftBtns = this.aircraftRow?.querySelectorAll('[data-aircraft]') || [];
+    for (const btn of aircraftBtns) {
+      btn.classList.toggle('active', btn.dataset.aircraft === activeDroneId);
+    }
 
     const status = this.net.status;
     if (this.statusBadge) {
@@ -420,6 +449,7 @@ export class LobbyUI {
     const isHost = this.net.isHost;
     if (this.elHostPanel) this.elHostPanel.hidden = !isHost;
     if (this.elGuestSummary) this.elGuestSummary.hidden = isHost;
+    if (this.btnIronMesaDogfight) this.btnIronMesaDogfight.hidden = !isHost;
     if (this.btnStartDogfight) this.btnStartDogfight.hidden = !isHost;
     if (this.btnStartRace) this.btnStartRace.hidden = !isHost;
     if (this.btnFreeFly) this.btnFreeFly.hidden = !isHost;
@@ -504,7 +534,12 @@ export class LobbyUI {
     if (showStandings && this.elStandingsList) {
       if (dfActive) {
         const rows = mpDogfight.scores || [];
-        const sig = `df|${mpDogfight.killLimit}|${rows.map((r) => `${r.id}:${r.kills}:${r.deaths}:${r.hp}`).join(',')}`;
+        const sig = `df|${mpDogfight.killLimit}|${rows
+          .map((r) => {
+            const dId = this.net.peers.find((p) => p.id === r.id)?.droneId || '';
+            return `${r.id}:${dId}:${r.kills}:${r.deaths}:${r.hp}`;
+          })
+          .join(',')}`;
         if (sig !== this._lastStandingsSig) {
           this._lastStandingsSig = sig;
           if (this.elStandingsTitle) {
@@ -512,6 +547,8 @@ export class LobbyUI {
           }
           this.elStandingsList.innerHTML = '';
           rows.forEach((r, idx) => {
+            const peer = this.net.peers.find((p) => p.id === r.id);
+            const clsTag = DRONE_CLASSES[peer?.droneId]?.shortName || '';
             const li = document.createElement('li');
             li.className = 'mp-standing-row';
             const left = document.createElement('span');
@@ -525,7 +562,7 @@ export class LobbyUI {
 
             const meta = document.createElement('span');
             meta.className = 'mp-standing-meta';
-            meta.textContent = `${r.kills}K / ${r.deaths}D`;
+            meta.textContent = `${clsTag ? `${clsTag} ` : ''}${r.kills}K / ${r.deaths}D`;
             li.append(left, meta);
             this.elStandingsList.appendChild(li);
           });
