@@ -51,6 +51,7 @@ export class AvionicsHud {
     missileIncoming = false,
     damageFlash = 0,
     localTeam = 'none',
+    radarRange = 175,
   }) {
     if (!this.canvas || !this.ctx) return;
     if (!visible || !camera || !physics) {
@@ -192,7 +193,6 @@ export class AvionicsHud {
     const radarR = 54;
     const rx = w - radarR - 20;
     const ry = radarR + 58;
-    const radarRange = 175;
 
     ctx.save();
     ctx.beginPath();

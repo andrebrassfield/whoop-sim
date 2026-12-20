@@ -1382,17 +1382,21 @@ export class WorldManager {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    const rx = (bounds.maxX - bounds.minX) * 0.5 + 48;
-    const rz = (bounds.maxZ - bounds.minZ) * 0.5 + 48;
+    const spanX = bounds.maxX - bounds.minX;
+    const spanY = bounds.maxY - bounds.minY;
+    const hScale = Math.max(1, Math.min(2.1, spanY / 100));
+    const wScale = Math.max(1, Math.min(2.2, spanX / 280));
+    const rx = spanX * 0.5 + 48 * wScale;
+    const rz = (bounds.maxZ - bounds.minZ) * 0.5 + 48 * wScale;
     const ringCount = 28;
     for (let i = 0; i < ringCount; i += 1) {
       const a = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.08;
       const distScale = 1.0 + rand() * 0.32;
       const mx = Math.cos(a) * rx * distScale;
       const mz = Math.sin(a) * rz * distScale;
-      const w = 36 + rand() * 44;
-      const d = 32 + rand() * 40;
-      const h = 42 + rand() * 56;
+      const w = (36 + rand() * 44) * wScale;
+      const d = (32 + rand() * 40) * wScale;
+      const h = (42 + rand() * 56) * hScale;
       // Stepped distant desert mountain + flat mesa top
       geos.push(makeBoxGeo(w, h * 0.58, d, mx, h * 0.29 - 2, mz, 0, a + 0.3, 0));
       geos.push(makeBoxGeo(w * 0.62, h * 0.42, d * 0.62, mx, h * 0.72 - 2, mz, 0, a + 0.5, 0));

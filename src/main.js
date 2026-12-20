@@ -2597,6 +2597,8 @@ function animate(now) {
       (mpDogfight.subMode === 'koth' || soloSkirmish.subMode === 'koth') && activeMapHud.skyZones?.length
         ? activeMapHud.skyZones[mpDogfight.zoneIndex % activeMapHud.skyZones.length]
         : null;
+    const mb = activeMapHud.bounds;
+    const radarRange = Math.max(175, Math.round(Math.max(mb.maxX - mb.minX, mb.maxZ - mb.minZ) * 0.45));
     avionics.update({
       visible: true,
       camera: cameraRig.camera,
@@ -2614,6 +2616,7 @@ function animate(now) {
       missileIncoming: weapons.incomingMissileThreat,
       damageFlash: mpDogfight.damageFlashTimer,
       localTeam: mpDogfight.active ? mpDogfight.team : soloSkirmish.active ? 'blue' : 'none',
+      radarRange,
     });
   } else {
     avionics.update({ visible: false });

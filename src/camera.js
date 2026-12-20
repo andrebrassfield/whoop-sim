@@ -125,6 +125,15 @@ export class CameraRig {
     this.orbitDefaultTarget = mapDef.orbitDefaultTarget || { x: 0, y: 3.5, z: 0 };
     this._chaseInitialized = false;
 
+    const b = mapDef.bounds;
+    const spanX = b.maxX - b.minX;
+    const spanZ = b.maxZ - b.minZ;
+    const spanY = b.maxY - b.minY;
+    const diag = Math.hypot(spanX, spanZ, spanY);
+    this.camera.far = Math.max(750, Math.round(diag * 1.8));
+    this.camera.updateProjectionMatrix();
+    this.orbitControls.maxDistance = Math.max(110, Math.round(Math.hypot(spanX, spanZ) * 0.55));
+
     if (this.mode === 'orbit') {
       this.camera.position.set(
         this.orbitDefaultPos.x,

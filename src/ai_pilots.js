@@ -264,10 +264,12 @@ export class AiPilotsManager {
           );
         }
       } else {
+        const patrolR = Math.min(160, Math.max(55, (bnd.maxX - bnd.minX) * 0.25));
+        const patrolAlt = Math.min(bnd.maxY * 0.4, Math.max(24, bnd.maxY * 0.24));
         this._desiredDir.set(
-          Math.cos(bot.patrolAngle) * 55 - bot.position.x,
-          24 - bot.position.y,
-          Math.sin(bot.patrolAngle) * 55 - bot.position.z
+          Math.cos(bot.patrolAngle) * patrolR - bot.position.x,
+          patrolAlt - bot.position.y,
+          Math.sin(bot.patrolAngle) * patrolR - bot.position.z
         );
       }
 

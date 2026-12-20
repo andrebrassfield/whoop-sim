@@ -696,13 +696,15 @@ export class SettingsUI {
     const tagList = [
       { label: mapDef.openCeiling ? 'OUTDOOR' : 'INDOOR', accent: true },
       { label: `${gateCount} GATES`, accent: false },
-      { label: activeCourse?.isCustom ? `CUSTOM: ${activeCourse.name.toUpperCase()}` : 'OFFICIAL', accent: Boolean(activeCourse?.isCustom) },
+      { label: activeCourse?.isCustom ? `CUSTOM: ${String(activeCourse.name || 'CUSTOM').toUpperCase()}` : 'OFFICIAL', accent: Boolean(activeCourse?.isCustom) },
       { label: `GOLD ${formatLapTime(targets.gold)}`, accent: false },
     ];
     if (mapDef.altWeather) {
       const altOn = this.settings.get('weatherMode') === 'alternate';
+      const altLabel = String(mapDef.altWeather.label || mapDef.altWeather.kind || 'ALT WEATHER').toUpperCase();
+      const altKind = String(mapDef.altWeather.kind || mapDef.altWeather.label || 'WEATHER').toUpperCase();
       tagList.push({
-        label: altOn ? mapDef.altWeather.label.toUpperCase() : `ALT: ${mapDef.altWeather.kind.toUpperCase()}`,
+        label: altOn ? altLabel : `ALT: ${altKind}`,
         accent: altOn,
       });
     }
