@@ -47,7 +47,7 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.12;
 
 function applyRendererGraphicsTier(tier) {
   const isFast = tier !== 'full';
@@ -62,7 +62,7 @@ applyRendererGraphicsTier(settings.get('graphicsTier'));
 const scene = new THREE.Scene();
 const courseStore = new CourseStore();
 const audio = new AudioEngine();
-const world = new WorldManager(scene);
+const world = new WorldManager(scene, renderer);
 const ghost = new GhostManager();
 const tricks = new TrickEngine(
   settings.get('mapId'),
@@ -246,6 +246,7 @@ function syncHudAndRenderNow() {
     cameraRig.update(0, physics, world.drone?.group);
   }
   if (typeof syncCombatHud === 'function') syncCombatHud();
+  world.syncSkyToCamera(cameraRig.camera.position);
   renderer.render(scene, cameraRig.camera);
 }
 
@@ -1757,7 +1758,9 @@ document.getElementById('btn-photo-exit')?.addEventListener('click', () => {
 
 // Runtime inspection handle for automated headless verification
 window.__WHOOP_SIM_STATE = () => ({
-  version: 'v9',
+  version: 'v10',
+  hasEnvironmentMap: Boolean(scene.environment),
+  hasSkyDome: Boolean(world.skyDome),
   maps: MAP_ORDER,
   droneClasses: DRONE_CLASS_ORDER,
   mapId: settings.get('mapId'),
@@ -2499,7 +2502,7 @@ function animate(now) {
       dt: frameDt,
     });
 
-    const atmEv = world.updateAtmosphere(frameDt);
+    const atmEv = world.updateAtmosphere(frameDt, cameraRig.camera.position);
     if (atmEv?.lightningTriggered) audio.playThunderRumble();
     world.updateActiveGateProximity(physics.position, race.pulsePhase);
     syncDroneVisuals(frameDt, physics);
@@ -2621,6 +2624,7 @@ function animate(now) {
   } else {
     avionics.update({ visible: false });
   }
+  world.syncSkyToCamera(cameraRig.camera.position);
   renderer.render(scene, cameraRig.camera);
 }
 

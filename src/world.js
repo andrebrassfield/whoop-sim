@@ -14,6 +14,7 @@ import {
   createCityWindowTexture,
   createConcreteTexture,
   createCorrugatedTexture,
+  createDesertAirfieldRoughnessMap,
   createDesertAirfieldTexture,
   createDustField,
   createGateAtlasTexture,
@@ -21,18 +22,24 @@ import {
   createMistField,
   createNeonSignTexture,
   createNettingTexture,
+  createPbrCompanionsFromTexture,
+  createProceduralEnvironment,
   createQuarryWaterTexture,
   createRadialGlowTexture,
   createRainField,
   createSandstoneFloorTexture,
+  createSkyDome,
   createSnowField,
+  createSolidPbrSet,
   createStarfield,
   createSubwayFloorTexture,
   createSubwayWallTexture,
-  createWetAsphaltTexture,
+  createWaterNormalMap,
+  createWetAsphaltPbr,
   createWindStreakField,
   makeBoxGeo,
   makeCylinderGeo,
+  makeSculptedPeakGeo,
   mergeBufferGeometries,
 } from './geo.js';
 
@@ -43,6 +50,12 @@ export function disposeObjectTree(root, sharedSet) {
   const seenTex = new Set();
 
   root.traverse((obj) => {
+    if (obj.shadow && typeof obj.shadow.dispose === 'function') {
+      obj.shadow.dispose();
+    }
+    if (obj.isInstancedMesh && typeof obj.dispose === 'function' && !sharedSet?.has(obj)) {
+      obj.dispose();
+    }
     if (obj.geometry && !seenGeos.has(obj.geometry) && !sharedSet?.has(obj.geometry)) {
       seenGeos.add(obj.geometry);
       obj.geometry.dispose();
@@ -83,8 +96,9 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
       })
     : new THREE.MeshStandardMaterial({
         color: droneId === 'gunship' ? 0x3e4a35 : 0x1a202c,
-        roughness: droneId === 'gunship' ? 0.56 : 0.42,
-        metalness: droneId === 'gunship' ? 0.28 : 0.35,
+        roughness: droneId === 'gunship' ? 0.48 : 0.34,
+        metalness: droneId === 'gunship' ? 0.38 : 0.52,
+        envMapIntensity: 1.25,
       });
 
   const canopyMat = isGhost
@@ -96,15 +110,21 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
       })
     : new THREE.MeshStandardMaterial({
         color: accentHex,
-        roughness: 0.32,
-        metalness: 0.18,
+        roughness: 0.22,
+        metalness: 0.3,
         emissive: accentHex,
-        emissiveIntensity: 0.38,
+        emissiveIntensity: 0.52,
+        envMapIntensity: 1.35,
       });
 
   const lensMat = isGhost
     ? canopyMat
-    : new THREE.MeshStandardMaterial({ color: 0x080a0e, roughness: 0.1, metalness: 0.85 });
+    : new THREE.MeshStandardMaterial({
+        color: 0x080a0e,
+        roughness: 0.08,
+        metalness: 0.92,
+        envMapIntensity: 1.6,
+      });
 
   const propMat = new THREE.MeshBasicMaterial({
     color: isGhost ? gCanopy : 0x9bb2cc,
@@ -124,13 +144,13 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     // Tactical stealth Black Hawk helicopter with ESSS weapon wings + spinning main & tail rotors
     const bodyMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.48, metalness: 0.42 });
+      : new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.38, metalness: 0.55, envMapIntensity: 1.25 });
     const glassMat = isGhost
       ? canopyMat
-      : new THREE.MeshStandardMaterial({ color: 0x0b1520, roughness: 0.14, metalness: 0.85 });
+      : new THREE.MeshStandardMaterial({ color: 0x0b1520, roughness: 0.08, metalness: 0.92, envMapIntensity: 1.6 });
     const gunMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.38, metalness: 0.68 });
+      : new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.3, metalness: 0.78, envMapIntensity: 1.3 });
     const rotorMat = new THREE.MeshStandardMaterial({
       color: isGhost ? gBase : 0x151920,
       roughness: 0.45,
@@ -213,13 +233,13 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     // Swept delta-wing tactical fighter jet with twin canted tails & afterburner cone
     const jetMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x4b5664, roughness: 0.4, metalness: 0.52 });
+      : new THREE.MeshStandardMaterial({ color: 0x4b5664, roughness: 0.32, metalness: 0.62, envMapIntensity: 1.3 });
     const darkMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.35, metalness: 0.68 });
+      : new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.28, metalness: 0.78, envMapIntensity: 1.35 });
     const glassMat = isGhost
       ? canopyMat
-      : new THREE.MeshStandardMaterial({ color: 0x0e1d2c, roughness: 0.12, metalness: 0.88 });
+      : new THREE.MeshStandardMaterial({ color: 0x0e1d2c, roughness: 0.08, metalness: 0.94, envMapIntensity: 1.65 });
 
     const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.024, 0.22), jetMat);
     fuselage.position.set(0, 0.01, 0);
@@ -277,13 +297,13 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     // A-10 Warthog: twin-tail straight-wing close air support + chin GAU-8 rotary cannon + high twin turbofans
     const hogMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x5c646d, roughness: 0.56, metalness: 0.34 });
+      : new THREE.MeshStandardMaterial({ color: 0x5c646d, roughness: 0.46, metalness: 0.44, envMapIntensity: 1.25 });
     const darkMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x1b2128, roughness: 0.38, metalness: 0.7 });
+      : new THREE.MeshStandardMaterial({ color: 0x1b2128, roughness: 0.3, metalness: 0.78, envMapIntensity: 1.3 });
     const glassMat = isGhost
       ? canopyMat
-      : new THREE.MeshStandardMaterial({ color: 0x10202e, roughness: 0.14, metalness: 0.88 });
+      : new THREE.MeshStandardMaterial({ color: 0x10202e, roughness: 0.08, metalness: 0.94, envMapIntensity: 1.6 });
 
     const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.028, 0.215), hogMat);
     fuselage.position.set(0, 0.012, 0);
@@ -344,13 +364,13 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
     // F-35B STOVL Jump Jet with vectored rear nozzle that tilts between Hover and Jet flight
     const stealthMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.36, metalness: 0.58 });
+      : new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.28, metalness: 0.68, envMapIntensity: 1.3 });
     const darkMat = isGhost
       ? frameMat
-      : new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.32, metalness: 0.72 });
+      : new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.26, metalness: 0.8, envMapIntensity: 1.35 });
     const glassMat = isGhost
       ? canopyMat
-      : new THREE.MeshStandardMaterial({ color: 0x0f2538, roughness: 0.1, metalness: 0.9 });
+      : new THREE.MeshStandardMaterial({ color: 0x0f2538, roughness: 0.07, metalness: 0.94, envMapIntensity: 1.65 });
 
     const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.024, 0.195), stealthMat);
     fuselage.position.set(0, 0.01, 0);
@@ -597,8 +617,12 @@ export function buildDroneMesh(droneId, ghostTint = null, customAccentHex = null
 }
 
 export class WorldManager {
-  constructor(scene) {
+  constructor(scene, renderer = null) {
     this.scene = scene;
+    this.renderer = renderer;
+    this.envRenderTarget = null;
+    this.skyDome = null;
+    this.waterNormalTex = null;
     this.mapGroup = null;
     this.droneRoot = new THREE.Group();
     this.ghostRoot = new THREE.Group();
@@ -748,6 +772,13 @@ export class WorldManager {
       disposeObjectTree(this.mapGroup, this.sharedResources);
       this.mapGroup = null;
     }
+    if (this.envRenderTarget) {
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+      this.scene.environment = null;
+    }
+    this.skyDome = null;
+    this.waterNormalTex = null;
 
     this.currentMapDef = mapDef;
     this.currentWeatherMode = weatherMode === 'alternate' && mapDef.altWeather ? 'alternate' : 'standard';
@@ -793,10 +824,30 @@ export class WorldManager {
     this.scene.background = new THREE.Color(atm.bg);
     this.scene.fog = isFast ? null : new THREE.Fog(atm.fogColor, atm.fogNear, atm.fogFar);
 
-    // 1 hemi + subtle ambient + 1 key directional shadow light
+    // Procedural PMREM environment map per map (0 draw calls, crisp IBL on metals/water/glass)
+    if (this.renderer) {
+      this.envRenderTarget = createProceduralEnvironment(
+        this.renderer,
+        atm,
+        mapDef,
+        this.currentWeatherMode
+      );
+      if (this.envRenderTarget) {
+        this.scene.environment = this.envRenderTarget.texture;
+        this.scene.environmentIntensity = mapDef.openCeiling ? 1.0 : 0.92;
+      }
+    }
+
+    // Procedural atmospheric sky dome strictly on outdoor open-sky maps (0 cost on neon-bando)
+    if (mapDef.openCeiling) {
+      this.skyDome = createSkyDome(atm, mapDef, this.currentWeatherMode);
+      root.add(this.skyDome);
+    }
+
+    // 1 hemi + subtle ambient + 1 key directional shadow light + 1 non-shadowing rim fill
     const hemi = new THREE.HemisphereLight(atm.hemiSky, atm.hemiGround, atm.hemiIntensity);
     root.add(hemi);
-    root.add(new THREE.AmbientLight(0xd8e4f8, 0.24));
+    root.add(new THREE.AmbientLight(0xd8e4f8, 0.14));
 
     const b = mapDef.bounds;
     const width = b.maxX - b.minX;
@@ -808,7 +859,7 @@ export class WorldManager {
     const dirLight = new THREE.DirectionalLight(atm.dirColor, atm.dirIntensity);
     dirLight.position.set(...atm.dirPos);
     dirLight.castShadow = !isFast;
-    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.mapSize.set(isFast ? 1024 : 2048, isFast ? 1024 : 2048);
     const shadowHalf = Math.max(width, depth) * 0.55;
     dirLight.shadow.camera.near = 1;
     dirLight.shadow.camera.far = Math.max(width, depth) * 2.4;
@@ -816,10 +867,22 @@ export class WorldManager {
     dirLight.shadow.camera.right = shadowHalf;
     dirLight.shadow.camera.top = shadowHalf;
     dirLight.shadow.camera.bottom = -shadowHalf;
-    dirLight.shadow.bias = -0.0007;
+    dirLight.shadow.bias = -0.0004;
+    dirLight.shadow.normalBias = 0.045;
+    dirLight.shadow.radius = 2;
     root.add(dirLight);
     this.dirLight = dirLight;
     this.baseDirIntensity = atm.dirIntensity;
+
+    const rimLight = new THREE.DirectionalLight(atm.hemiSky, atm.dirIntensity * 0.34);
+    rimLight.position.set(
+      -atm.dirPos[0] * 0.85,
+      Math.max(18, atm.dirPos[1] * 0.7),
+      -atm.dirPos[2] * 0.85
+    );
+    rimLight.castShadow = false;
+    root.add(rimLight);
+
     this.lightningActive = !isFast && Boolean(atm.lightning);
     this.lightningTimer = 3.8;
     this.lightningFlash = 0;
@@ -828,10 +891,12 @@ export class WorldManager {
     this._buildFloor(root, mapDef, width, depth, cx, cz);
     this._buildShell(root, mapDef, width, depth, height, cx, cz);
 
-    // 2. Merge static solids by palette group -> minimal draw calls
+    // 2. Merge static solids by palette group -> minimal draw calls, world-scaled PBR textures
     const groupedGeos = new Map();
     for (const solid of mapDef.solids) {
       const [scx, scy, scz] = solid.center;
+      const archInfo = this._getSolidArchetype(solid.group, mapDef);
+      const tileSize = archInfo ? archInfo.tileSize : 0;
       let geo;
       if (solid.kind === 'cyl') {
         geo = makeCylinderGeo(
@@ -841,12 +906,16 @@ export class WorldManager {
           solid.segs || 12,
           scx,
           scy,
-          scz
+          scz,
+          0,
+          0,
+          0,
+          tileSize
         );
       } else {
         const [sx, sy, sz] = solid.size;
         const rot = solid.rot || [0, 0, 0];
-        geo = makeBoxGeo(sx, sy, sz, scx, scy, scz, rot[0] || 0, rot[1] || 0, rot[2] || 0);
+        geo = makeBoxGeo(sx, sy, sz, scx, scy, scz, rot[0] || 0, rot[1] || 0, rot[2] || 0, tileSize);
       }
       if (!groupedGeos.has(solid.group)) groupedGeos.set(solid.group, []);
       groupedGeos.get(solid.group).push(geo);
@@ -863,18 +932,39 @@ export class WorldManager {
       });
     }
 
+    const solidPbrCache = new Map();
     for (const [groupKey, geos] of groupedGeos.entries()) {
       const merged = mergeBufferGeometries(geos);
       for (const g of geos) if (g !== merged) g.dispose();
       if (!merged) continue;
       const pal = mapDef.palette[groupKey] || { color: 0x333c4c, roughness: 0.8 };
-      const mat = new THREE.MeshStandardMaterial({
+      const archInfo = !pal.emissive ? this._getSolidArchetype(groupKey, mapDef) : null;
+      let pbr = null;
+      if (archInfo) {
+        if (!solidPbrCache.has(archInfo.archetype)) {
+          solidPbrCache.set(archInfo.archetype, createSolidPbrSet(archInfo.archetype));
+        }
+        pbr = solidPbrCache.get(archInfo.archetype);
+      }
+
+      const matOpts = {
         color: pal.color,
-        roughness: pal.roughness ?? 0.8,
-        metalness: pal.metalness ?? 0.1,
+        roughness: pbr ? pbr.roughness : (pal.roughness ?? 0.8),
+        metalness:
+          pal.metalness !== undefined
+            ? Math.max(pal.metalness, pbr ? pbr.metalness * 0.65 : 0)
+            : (pbr ? pbr.metalness : 0.1),
         emissive: pal.emissive ?? 0x000000,
-        emissiveIntensity: pal.emissiveIntensity ?? 0,
-      });
+        emissiveIntensity: pal.emissive ? Math.max(pal.emissiveIntensity ?? 0, 1.35) : 0,
+      };
+      if (pbr) {
+        matOpts.map = pbr.map;
+        matOpts.normalMap = pbr.normalMap;
+        matOpts.normalScale = new THREE.Vector2(pbr.normalScale, pbr.normalScale);
+        matOpts.roughnessMap = pbr.roughnessMap;
+        matOpts.envMapIntensity = pbr.envMapIntensity;
+      }
+      const mat = new THREE.MeshStandardMaterial(matOpts);
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = !pal.emissive;
       mesh.receiveShadow = true;
@@ -904,12 +994,14 @@ export class WorldManager {
       this._buildLightShafts(root, mapDef.lightShafts);
     }
 
-    // 5. Optional distant city skyline, desert horizon mountains & moon
+    // 5. Optional distant city skyline, sculpted canyon/desert mesas & alpine fjord mountains
     if (mapDef.hasSkyline) {
       this._buildCitySkyline(root, mapDef.id === 'neon-downtown');
     }
     if (mapDef.hasDesertHorizon) {
-      this._buildDesertHorizon(root, mapDef.bounds);
+      this._buildDesertHorizon(root, mapDef.bounds, 'mesa');
+    } else if (mapDef.id === 'red-rock-canyon') {
+      this._buildDesertHorizon(root, mapDef.bounds, 'canyon');
     }
     if (mapDef.hasArcticHorizon) {
       this._buildArcticHorizon(root, mapDef.bounds);
@@ -917,9 +1009,22 @@ export class WorldManager {
     if (mapDef.carrierDeck) {
       const cd = mapDef.carrierDeck;
       const deckTex = createCarrierDeckTexture();
+      const deckPbr = createPbrCompanionsFromTexture(deckTex, {
+        normalStrength: 1.6,
+        minRough: 0.42,
+        maxRough: 0.86,
+      });
       const deckMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(cd.width, cd.depth),
-        new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.72, metalness: 0.22 })
+        new THREE.MeshStandardMaterial({
+          map: deckTex,
+          normalMap: deckPbr.normalMap,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          roughnessMap: deckPbr.roughnessMap,
+          roughness: 1.0,
+          metalness: 0.28,
+          envMapIntensity: 1.15,
+        })
       );
       deckMesh.rotation.x = -Math.PI * 0.5;
       deckMesh.position.set(cd.pos[0], cd.pos[1], cd.pos[2]);
@@ -1097,14 +1202,77 @@ export class WorldManager {
     return { gates: this.gates, colliders: this.colliders };
   }
 
+  _getSolidArchetype(groupKey, mapDef) {
+    if (!groupKey) return null;
+    if (groupKey.startsWith('accent') || groupKey === 'molten' || groupKey === 'rim' || groupKey === 'backboard') {
+      return null;
+    }
+    if (groupKey === 'concrete' || groupKey === 'platform' || groupKey === 'parapet' || groupKey === 'divider') {
+      return { archetype: 'concrete', tileSize: mapDef.id === 'iron-mesa' ? 8.0 : 4.5 };
+    }
+    if (groupKey === 'containerA' || groupKey === 'containerB' || groupKey === 'corrugated' || groupKey === 'hangarRoof') {
+      return { archetype: 'corrugated', tileSize: mapDef.id === 'iron-mesa' ? 7.0 : 4.0 };
+    }
+    if (
+      groupKey === 'steel' ||
+      groupKey === 'hangarSteel' ||
+      groupKey === 'rigSteel' ||
+      groupKey === 'truss' ||
+      groupKey === 'hoopPost' ||
+      groupKey === 'pipe' ||
+      groupKey === 'conveyor' ||
+      groupKey === 'hvac' ||
+      groupKey === 'trainBody' ||
+      groupKey === 'rust' ||
+      groupKey === 'fuelTan'
+    ) {
+      return { archetype: 'steel', tileSize: mapDef.id === 'iron-mesa' || mapDef.id === 'carrier-fjord' ? 7.5 : 4.2 };
+    }
+    if (groupKey === 'buildingA' || groupKey === 'buildingB') {
+      return { archetype: 'building', tileSize: 8.5 };
+    }
+    if (groupKey === 'sandstone' || groupKey === 'sandstoneTop' || groupKey.startsWith('rock')) {
+      return { archetype: 'rock', tileSize: mapDef.id === 'iron-mesa' || mapDef.id === 'carrier-fjord' ? 24.0 : 11.0 };
+    }
+    if (groupKey === 'snowCap') {
+      return { archetype: 'snow', tileSize: 22.0 };
+    }
+    if (groupKey === 'wood' || groupKey === 'woodTank' || groupKey === 'bleacher') {
+      return { archetype: 'wood', tileSize: 4.5 };
+    }
+    if (groupKey === 'carrierHull' || groupKey === 'carrierDeck' || groupKey === 'carrierIsland') {
+      return { archetype: 'naval', tileSize: 12.0 };
+    }
+    if (groupKey === 'tileCol') {
+      return { archetype: 'tile', tileSize: 3.5 };
+    }
+    if (groupKey === 'solar') {
+      return { archetype: 'solar', tileSize: 4.0 };
+    }
+    return { archetype: 'concrete', tileSize: 5.0 };
+  }
+
   _buildFloor(root, mapDef, width, depth, cx, cz) {
     let floorTex;
-    let roughness = 0.85;
-    let metalness = 0.06;
+    let normalMap = null;
+    let roughnessMap = null;
+    let normalScale = 0.65;
+    let roughness = 1.0;
+    let metalness = 0.08;
+    let envMapIntensity = 1.1;
 
     if (mapDef.floorStyle === 'gym') {
       floorTex = createBasketballCourtTexture();
-      roughness = 0.36;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 1.4,
+        minRough: 0.16,
+        maxRough: 0.36,
+      });
+      normalMap = comp.normalMap;
+      roughnessMap = comp.roughnessMap;
+      normalScale = 0.4;
+      metalness = 0.08;
+      envMapIntensity = 1.25;
     } else if (mapDef.floorStyle === 'rooftop') {
       floorTex = createConcreteTexture({
         bg: '#1c2333',
@@ -1113,7 +1281,15 @@ export class WorldManager {
         repeatX: 20,
         repeatY: 18,
       });
-      roughness = 0.88;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 2.0,
+        minRough: 0.52,
+        maxRough: 0.92,
+      });
+      normalMap = comp.normalMap;
+      roughnessMap = comp.roughnessMap;
+      normalScale = 0.65;
+      envMapIntensity = 1.05;
     } else if (mapDef.floorStyle === 'factory') {
       floorTex = createConcreteTexture({
         bg: '#2b282a',
@@ -1123,33 +1299,78 @@ export class WorldManager {
         repeatX: 20,
         repeatY: 16,
       });
-      roughness = 0.84;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 2.2,
+        minRough: 0.48,
+        maxRough: 0.9,
+      });
+      normalMap = comp.normalMap;
+      roughnessMap = comp.roughnessMap;
+      normalScale = 0.7;
+      envMapIntensity = 1.1;
     } else if (mapDef.floorStyle === 'water') {
-      floorTex = createQuarryWaterTexture(16, 14);
+      floorTex = createQuarryWaterTexture(6, 6);
       this.waterTex = floorTex;
-      roughness = 0.22;
-      metalness = 0.28;
-    } else if (mapDef.floorStyle === 'asphalt') {
-      floorTex = createWetAsphaltTexture(14, 12);
-      roughness = 0.28;
+      this.waterNormalTex = createWaterNormalMap(6, 6, 1.15);
+      normalMap = this.waterNormalTex;
+      normalScale = 0.34;
+      roughness = 0.16;
       metalness = 0.22;
+      envMapIntensity = 1.85;
+    } else if (mapDef.floorStyle === 'asphalt') {
+      const wet = createWetAsphaltPbr(14, 12);
+      floorTex = wet.map;
+      normalMap = wet.normalMap;
+      roughnessMap = wet.roughnessMap;
+      normalScale = 0.42;
+      metalness = 0.24;
+      envMapIntensity = 1.8;
     } else if (mapDef.floorStyle === 'sandstone') {
       floorTex = createSandstoneFloorTexture(14, 12);
-      roughness = 0.92;
-      metalness = 0.04;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 1.5,
+        minRough: 0.78,
+        maxRough: 0.96,
+      });
+      normalMap = comp.normalMap;
+      roughnessMap = comp.roughnessMap;
+      normalScale = 0.48;
+      metalness = 0.03;
+      envMapIntensity = 0.85;
     } else if (mapDef.floorStyle === 'desertAirfield') {
       floorTex = createDesertAirfieldTexture();
-      roughness = 0.9;
-      metalness = 0.05;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 1.4,
+        minRough: 0.75,
+        maxRough: 0.95,
+      });
+      normalMap = comp.normalMap;
+      comp.roughnessMap?.dispose();
+      roughnessMap = createDesertAirfieldRoughnessMap();
+      normalScale = 0.45;
+      metalness = 0.06;
+      envMapIntensity = 0.95;
     } else if (mapDef.floorStyle === 'arcticOcean') {
-      floorTex = createArcticOceanTexture(18, 16);
+      floorTex = createArcticOceanTexture(6, 6);
       this.waterTex = floorTex;
-      roughness = 0.24;
-      metalness = 0.3;
+      this.waterNormalTex = createWaterNormalMap(7, 7, 1.2);
+      normalMap = this.waterNormalTex;
+      normalScale = 0.38;
+      roughness = 0.15;
+      metalness = 0.26;
+      envMapIntensity = 1.85;
     } else if (mapDef.floorStyle === 'subway') {
       floorTex = createSubwayFloorTexture(16, 8);
-      roughness = 0.54;
-      metalness = 0.16;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 2.0,
+        minRough: 0.28,
+        maxRough: 0.74,
+      });
+      normalMap = comp.normalMap;
+      roughnessMap = comp.roughnessMap;
+      normalScale = 0.6;
+      metalness = 0.18;
+      envMapIntensity = 1.3;
     } else {
       floorTex = createConcreteTexture({
         bg: '#171d2c',
@@ -1159,12 +1380,35 @@ export class WorldManager {
         repeatX: 18,
         repeatY: 14,
       });
-      roughness = 0.78;
+      const comp = createPbrCompanionsFromTexture(floorTex, {
+        normalStrength: 2.2,
+        minRough: 0.36,
+        maxRough: 0.86,
+      });
+      normalMap = comp.normalMap;
+      roughnessMap = comp.roughnessMap;
+      normalScale = 0.68;
+      metalness = 0.12;
+      envMapIntensity = 1.3;
+    }
+
+    const floorMatOpts = {
+      map: floorTex,
+      roughness,
+      metalness,
+      envMapIntensity,
+    };
+    if (normalMap) {
+      floorMatOpts.normalMap = normalMap;
+      floorMatOpts.normalScale = new THREE.Vector2(normalScale, normalScale);
+    }
+    if (roughnessMap) {
+      floorMatOpts.roughnessMap = roughnessMap;
     }
 
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
-      new THREE.MeshStandardMaterial({ map: floorTex, roughness, metalness })
+      new THREE.MeshStandardMaterial(floorMatOpts)
     );
     floor.rotation.x = -Math.PI * 0.5;
     floor.position.set(cx, 0, cz);
@@ -1233,8 +1477,35 @@ export class WorldManager {
       });
     }
 
-    const matLong = new THREE.MeshStandardMaterial({ map: wallTexLong, roughness: 0.88 });
-    const matShort = new THREE.MeshStandardMaterial({ map: wallTexShort, roughness: 0.88 });
+    const longComp = createPbrCompanionsFromTexture(wallTexLong, {
+      normalStrength: mapDef.wallStyle === 'subway' ? 2.0 : 2.6,
+      minRough: mapDef.wallStyle === 'subway' ? 0.22 : 0.44,
+      maxRough: mapDef.wallStyle === 'subway' ? 0.62 : 0.88,
+    });
+    const shortComp = createPbrCompanionsFromTexture(wallTexShort, {
+      normalStrength: mapDef.wallStyle === 'subway' ? 2.0 : 2.6,
+      minRough: mapDef.wallStyle === 'subway' ? 0.22 : 0.44,
+      maxRough: mapDef.wallStyle === 'subway' ? 0.62 : 0.88,
+    });
+
+    const matLong = new THREE.MeshStandardMaterial({
+      map: wallTexLong,
+      normalMap: longComp.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: longComp.roughnessMap,
+      roughness: 1.0,
+      metalness: mapDef.wallStyle === 'subway' ? 0.14 : 0.22,
+      envMapIntensity: 1.15,
+    });
+    const matShort = new THREE.MeshStandardMaterial({
+      map: wallTexShort,
+      normalMap: shortComp.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: shortComp.roughnessMap,
+      roughness: 1.0,
+      metalness: mapDef.wallStyle === 'subway' ? 0.14 : 0.22,
+      envMapIntensity: 1.15,
+    });
 
     const north = new THREE.Mesh(new THREE.PlaneGeometry(shellW, shellH), matLong);
     north.position.set(shellCx, shellH * 0.5, b.minZ);
@@ -1264,7 +1535,16 @@ export class WorldManager {
     if (!mapDef.openCeiling) {
       const ceil = new THREE.Mesh(
         new THREE.PlaneGeometry(width, depth),
-        new THREE.MeshStandardMaterial({ color: 0x0d111a, roughness: 0.94, side: THREE.FrontSide })
+        new THREE.MeshStandardMaterial({
+          color: 0x3b4861,
+          map: wallTexLong,
+          normalMap: longComp.normalMap,
+          normalScale: new THREE.Vector2(0.65, 0.65),
+          roughness: 0.78,
+          metalness: 0.28,
+          envMapIntensity: 0.9,
+          side: THREE.FrontSide,
+        })
       );
       ceil.rotation.x = Math.PI * 0.5;
       ceil.position.set(cx, height, cz);
@@ -1330,85 +1610,135 @@ export class WorldManager {
 
   _buildCitySkyline(root, isDowntown = false) {
     const winTex = createCityWindowTexture();
+    const winComp = createPbrCompanionsFromTexture(winTex, {
+      normalStrength: 2.0,
+      minRough: 0.14,
+      maxRough: 0.82,
+      invertRough: true,
+    });
     const towerGeos = [];
+    const neonTrimGeos = [];
     let seed = isDowntown ? 909 : 404;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
-    const ringCount = 42;
+    const ringCount = 46;
     for (let i = 0; i < ringCount; i += 1) {
       const angle = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.08;
-      const dist = (isDowntown ? 62 : 70) + rand() * 44;
+      const dist = (isDowntown ? 62 : 70) + rand() * 48;
       const bx = Math.cos(angle) * dist;
       const bz = Math.sin(angle) * dist;
-      const bw = 8 + rand() * 12;
-      const bd = 8 + rand() * 12;
-      const bh = 36 + rand() * 68;
-      towerGeos.push(makeBoxGeo(bw, bh, bd, bx, bh * 0.5 - 24, bz));
+      const bw = 9 + rand() * 13;
+      const bd = 9 + rand() * 13;
+      const bh = 38 + rand() * 76;
+      const baseTop = bh - 24;
+      towerGeos.push(makeBoxGeo(bw, bh, bd, bx, bh * 0.5 - 24, bz, 0, 0, 0, 34));
+      if (rand() > 0.35) {
+        const crownH = 10 + rand() * 20;
+        towerGeos.push(makeBoxGeo(bw * 0.68, crownH, bd * 0.68, bx, baseTop + crownH * 0.5, bz, 0, 0, 0, 28));
+        if (rand() > 0.45) {
+          const spireH = 8 + rand() * 14;
+          neonTrimGeos.push(makeBoxGeo(0.45, spireH, 0.45, bx, baseTop + crownH + spireH * 0.5, bz));
+        }
+        neonTrimGeos.push(makeBoxGeo(bw * 0.72, 0.65, bd * 0.72, bx, baseTop + crownH - 0.4, bz));
+      } else {
+        neonTrimGeos.push(makeBoxGeo(bw * 1.03, 0.6, bd * 1.03, bx, baseTop - 0.5, bz));
+      }
     }
 
     const merged = mergeBufferGeometries(towerGeos);
     for (const g of towerGeos) if (g !== merged) g.dispose();
-    const mat = new THREE.MeshBasicMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       map: winTex,
-      color: isDowntown ? 0x9cb4eb : 0xb0c8f0,
+      emissiveMap: winTex,
+      emissive: isDowntown ? 0x8ec5ff : 0x6b9ad4,
+      emissiveIntensity: isDowntown ? 0.72 : 0.45,
+      normalMap: winComp.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: winComp.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.48,
+      envMapIntensity: 1.45,
+      color: isDowntown ? 0x455b84 : 0x3b4d70,
     });
     root.add(new THREE.Mesh(merged, mat));
 
-    if (!isDowntown) {
-      const moon = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: this.sharedGlowTex,
-          color: 0xdbeaff,
-          transparent: true,
-          opacity: 0.95,
-          fog: false,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      moon.position.set(-88, 72, -92);
-      moon.scale.set(28, 28, 1);
-      root.add(moon);
+    if (neonTrimGeos.length > 0) {
+      const mergedTrim = mergeBufferGeometries(neonTrimGeos);
+      for (const g of neonTrimGeos) if (g !== mergedTrim) g.dispose();
+      const trimMat = new THREE.MeshBasicMaterial({
+        color: isDowntown ? 0x38e8d8 : 0x7dd3fc,
+        fog: true,
+      });
+      root.add(new THREE.Mesh(mergedTrim, trimMat));
     }
   }
 
-  _buildDesertHorizon(root, bounds) {
+  _buildDesertHorizon(root, bounds, style = 'mesa') {
     const geos = [];
-    let seed = 5509;
+    let seed = style === 'canyon' ? 6611 : 5509;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
     const spanX = bounds.maxX - bounds.minX;
+    const spanZ = bounds.maxZ - bounds.minZ;
     const spanY = bounds.maxY - bounds.minY;
-    const hScale = Math.max(1, Math.min(2.1, spanY / 100));
-    const wScale = Math.max(1, Math.min(2.2, spanX / 280));
-    const rx = spanX * 0.5 + 48 * wScale;
-    const rz = (bounds.maxZ - bounds.minZ) * 0.5 + 48 * wScale;
-    const ringCount = 28;
+    const cx = (bounds.minX + bounds.maxX) * 0.5;
+    const cz = (bounds.minZ + bounds.maxZ) * 0.5;
+    const halfX = spanX * 0.5;
+    const halfZ = spanZ * 0.5;
+    const isCanyon = style === 'canyon';
+    const hScale = isCanyon ? 0.9 : Math.max(1, Math.min(2.1, spanY / 100));
+    const wScale = isCanyon ? 0.55 : Math.max(1, Math.min(2.2, spanX / 280));
+    const clearance = isCanyon ? 14 : 24;
+    const ringCount = isCanyon ? 24 : 28;
     for (let i = 0; i < ringCount; i += 1) {
       const a = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.08;
-      const distScale = 1.0 + rand() * 0.32;
-      const mx = Math.cos(a) * rx * distScale;
-      const mz = Math.sin(a) * rz * distScale;
-      const w = (36 + rand() * 44) * wScale;
-      const d = (32 + rand() * 40) * wScale;
-      const h = (42 + rand() * 56) * hScale;
-      // Stepped distant desert mountain + flat mesa top
-      geos.push(makeBoxGeo(w, h * 0.58, d, mx, h * 0.29 - 2, mz, 0, a + 0.3, 0));
-      geos.push(makeBoxGeo(w * 0.62, h * 0.42, d * 0.62, mx, h * 0.72 - 2, mz, 0, a + 0.5, 0));
+      const rBot = (58 + rand() * 52) * wScale;
+      const rTop = rBot * (0.48 + rand() * 0.24);
+      const h = (isCanyon ? 30 + rand() * 30 : 42 + rand() * 44) * hScale;
+      const pad = rBot * 1.45 + clearance;
+      const minDistX = (halfX + pad) / Math.max(1e-4, Math.abs(Math.cos(a)));
+      const minDistZ = (halfZ + pad) / Math.max(1e-4, Math.abs(Math.sin(a)));
+      const dist = Math.min(minDistX, minDistZ) + rand() * (isCanyon ? 28 : 55 * wScale);
+      const mx = cx + Math.cos(a) * dist;
+      const mz = cz + Math.sin(a) * dist;
+      geos.push(
+        makeSculptedPeakGeo({
+          radiusBottom: rBot,
+          radiusTop: rTop,
+          height: h,
+          radialSegs: 10,
+          cx: mx,
+          cy: -5,
+          cz: mz,
+          rotY: a + rand() * 1.4,
+          jagged: false,
+          seed: Math.round(rand() * 100000),
+          baseHex: isCanyon ? 0x5d2817 : 0x6f3b26,
+          midHex: isCanyon ? 0xa54b2c : 0xb86640,
+          capHex: isCanyon ? 0xe08952 : 0xe0a16e,
+        })
+      );
     }
     const merged = mergeBufferGeometries(geos);
     for (const g of geos) if (g !== merged) g.dispose();
     if (!merged) return;
+    const rockPbr = createSolidPbrSet('rock');
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x6f4b3a,
-      roughness: 0.94,
-      metalness: 0.02,
+      color: 0xffffff,
+      vertexColors: true,
+      normalMap: rockPbr.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: rockPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.03,
+      envMapIntensity: 0.85,
     });
+    rockPbr.map.dispose();
     root.add(new THREE.Mesh(merged, mat));
   }
 
@@ -1419,28 +1749,56 @@ export class WorldManager {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    const rx = (bounds.maxX - bounds.minX) * 0.5 + 56;
-    const rz = (bounds.maxZ - bounds.minZ) * 0.5 + 56;
-    const ringCount = 30;
+    const cx = (bounds.minX + bounds.maxX) * 0.5;
+    const cz = (bounds.minZ + bounds.maxZ) * 0.5;
+    const halfX = (bounds.maxX - bounds.minX) * 0.5;
+    const halfZ = (bounds.maxZ - bounds.minZ) * 0.5;
+    const clearance = 24;
+    const ringCount = 32;
     for (let i = 0; i < ringCount; i += 1) {
       const a = (i / ringCount) * Math.PI * 2 + (rand() - 0.5) * 0.07;
-      const distScale = 1.0 + rand() * 0.34;
-      const mx = Math.cos(a) * rx * distScale;
-      const mz = Math.sin(a) * rz * distScale;
-      const w = 42 + rand() * 52;
-      const d = 36 + rand() * 44;
-      const h = 48 + rand() * 68;
-      geos.push(makeBoxGeo(w, h * 0.65, d, mx, h * 0.32 - 4, mz, 0, a + 0.25, 0));
-      geos.push(makeBoxGeo(w * 0.52, h * 0.44, d * 0.52, mx, h * 0.78 - 4, mz, 0, a + 0.65, 0));
+      const rBot = 68 + rand() * 54;
+      const rTop = 6 + rand() * 14;
+      const h = 56 + rand() * 72;
+      const pad = rBot * 1.45 + clearance;
+      const minDistX = (halfX + pad) / Math.max(1e-4, Math.abs(Math.cos(a)));
+      const minDistZ = (halfZ + pad) / Math.max(1e-4, Math.abs(Math.sin(a)));
+      const dist = Math.min(minDistX, minDistZ) + rand() * 55;
+      const mx = cx + Math.cos(a) * dist;
+      const mz = cz + Math.sin(a) * dist;
+      geos.push(
+        makeSculptedPeakGeo({
+          radiusBottom: rBot,
+          radiusTop: rTop,
+          height: h,
+          radialSegs: 10,
+          cx: mx,
+          cy: -6,
+          cz: mz,
+          rotY: a + rand() * 1.2,
+          jagged: true,
+          seed: Math.round(rand() * 100000),
+          baseHex: 0x223244,
+          midHex: 0x4b637c,
+          capHex: 0xebf4fc,
+        })
+      );
     }
     const merged = mergeBufferGeometries(geos);
     for (const g of geos) if (g !== merged) g.dispose();
     if (!merged) return;
+    const rockPbr = createSolidPbrSet('rock');
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x8eaac4,
-      roughness: 0.88,
-      metalness: 0.06,
+      color: 0xffffff,
+      vertexColors: true,
+      normalMap: rockPbr.normalMap,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: rockPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.05,
+      envMapIntensity: 1.0,
     });
+    rockPbr.map.dispose();
     root.add(new THREE.Mesh(merged, mat));
   }
 
@@ -1918,8 +2276,9 @@ export class WorldManager {
 
     const frameMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.36,
-      metalness: 0.25,
+      roughness: 0.28,
+      metalness: 0.48,
+      envMapIntensity: 1.25,
     });
     const stripMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const chevronMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
@@ -2233,19 +2592,38 @@ export class WorldManager {
     slot.mesh.visible = true;
   }
 
-  updateAtmosphere(dt) {
+  syncSkyToCamera(cameraPos) {
+    if (this.skyDome && cameraPos) {
+      this.skyDome.position.copy(cameraPos);
+    }
+  }
+
+  updateAtmosphere(dt, cameraPos = null) {
     this.simTime += dt;
     const isFullTier = this.currentGraphicsTier === 'full';
+
+    if (this.skyDome) {
+      if (cameraPos) this.skyDome.position.copy(cameraPos);
+      const u = this.skyDome.material?.uniforms;
+      if (u) {
+        u.uTime.value = this.simTime;
+        u.uFlash.value = this.lightningFlash;
+      }
+    }
 
     // 1. Dust motes gentle swirl (Full tier only)
     if (isFullTier && this.dustPoints) {
       this.dustPoints.rotation.y += dt * 0.014;
     }
 
-    // 2. Water shimmer UV scroll
+    // 2. Water shimmer UV scroll (diffuse + offsetting normal wave layer)
     if (this.waterTex) {
       this.waterTex.offset.x = (this.waterTex.offset.x + dt * 0.018) % 1;
       this.waterTex.offset.y = (this.waterTex.offset.y + dt * 0.011) % 1;
+    }
+    if (this.waterNormalTex) {
+      this.waterNormalTex.offset.x = (this.waterNormalTex.offset.x + dt * 0.024) % 1;
+      this.waterNormalTex.offset.y = (this.waterNormalTex.offset.y - dt * 0.015 + 1) % 1;
     }
 
     // 3. Falling rain streaks in-place buffer update (Full tier only)
